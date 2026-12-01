@@ -1,5 +1,12 @@
 # Public HAM — Chat and Codex handoff
 
+
+## Version 0.3.51 / code167
+
+Unifies photo and screenshot import under Import from image. Reviewed events use the selected calendar provider; original-image storage in Home Assistant is optional. Locale-aware time editing retains AM/PM in US locale. Explicit expiration labels are recognized, ambiguous times require review, and resolved missing-time warnings clear. Uncertain saves retain a protected draft until reviewed before retry.
+
+200 unit tests, debug/release builds and lint, focused Android 9/16 provider/UI tests and signed Note8 in-place acceptance passed. Pixel installation and real optional HA attachment acceptance remain unverified. No new permission, telemetry or network destination. Only generic source and synthetic fixtures are included. This source accompanies the owner-approved code167 publication.
+
 ## 2026-11-27 code166 local publication audit
 
 - **Source:** isolated `codex/code166-publication-audit` branch includes reviewed code166 app and synthetic tests only. No private Git history, device captures, account values or signing material were copied.

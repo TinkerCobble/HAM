@@ -42,12 +42,14 @@ import com.tinkercobble.ham.data.EventEntryTime
 import com.tinkercobble.ham.data.AddressVerification
 import com.tinkercobble.ham.ui.HamViewModel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CompletableDeferred
+import com.tinkercobble.ham.data.CalendarProviderKind
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
 
 @Composable
-internal fun ScreenshotPage(model: HamViewModel, uri: Uri?, onCancel: () -> Unit, onSaved: () -> Unit) {
+internal fun ScreenshotPage(model: HamViewModel, uri: Uri?, onCancel: () -> Unit, onSaved: () -> Unit, onSettings: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val client = remember(model.server.value) { HomeAssistantClient(context) }
@@ -82,7 +84,8 @@ internal fun ScreenshotPage(model: HamViewModel, uri: Uri?, onCancel: () -> Unit
     var chooser by remember { mutableStateOf(false) }
     var attachmentId by remember(uri) { mutableStateOf<String?>(null) }
     var writeAttempted by remember(uri) { mutableStateOf(false) }
-    var duplicatePrompt by remember { mutableStateOf(false) }
+    var keepImage by remember(uri) { mutableStateOf(false) }
+    var reviewRetry by remember { mutableStateOf(false) }
     val selectedCalendar = model.selectedWritable(calendarId)
 
     LaunchedEffect(lookupRequest, lookupOptIn, model.offline.value) {
@@ -107,6 +110,7 @@ internal fun ScreenshotPage(model: HamViewModel, uri: Uri?, onCancel: () -> Unit
             description = draft.description; calendarId = draft.calendarId; attachmentId = draft.attachmentId
             originalText = draft.originalText
             writeAttempted = draft.writeAttempted
+            keepImage = draft.keepImage || draft.attachmentId != null
             dateChoices = draft.dateChoices.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
             savedDates = draft.savedDates
             suggestedEnd = draft.suggestedEnd
@@ -114,25 +118,32 @@ internal fun ScreenshotPage(model: HamViewModel, uri: Uri?, onCancel: () -> Unit
             if (uri != null) error = "Your unsent draft was restored. Cancel it before importing a different image."
             return@LaunchedEffect
         }
-        if (uri == null) { error = "No screenshot draft to resume"; return@LaunchedEffect }
+        if (uri == null) { error = "No image draft to resume"; return@LaunchedEffect }
         working = true
         try { image = ScreenshotOcr.copy(context, uri) }
-        catch (e: Exception) { error = e.message ?: "Could not open screenshot" }
+        catch (e: Exception) { error = e.message ?: "Could not open image" }
         finally { working = false }
     }
 
-    LaunchedEffect(image, ocrDone, title, date, start, end, allDay, venue, address, description, originalText, calendarId, attachmentId, writeAttempted, dateChoices, savedDates) {
+    LaunchedEffect(image, ocrDone, title, date, start, end, allDay, venue, address, description, originalText, calendarId, attachmentId, writeAttempted, dateChoices, savedDates, keepImage) {
         val file = image
         if (ocrDone && file != null && file.isFile) {
             draftStore.save(ScreenshotDraft(file.name, title, date, start, end, allDay,
                 venue, address, description, calendarId, attachmentId, writeAttempted,
-                dateChoices.map(LocalDate::toString), savedDates, suggestedEnd, originalText))
+                dateChoices.map(LocalDate::toString), savedDates, suggestedEnd, originalText, keepImage))
         }
     }
 
-    fun save(allowDuplicate: Boolean) {
-        if (model.offline.value) {
-            error = "Turn off Offline to upload a screenshot to Home Assistant"
+    fun persist(attempted: Boolean = writeAttempted) {
+        val file = image ?: return
+        draftStore.save(ScreenshotDraft(file.name, title, date, start, end, allDay,
+            venue, address, description, calendarId, attachmentId, attempted,
+            dateChoices.map(LocalDate::toString), savedDates, suggestedEnd, originalText, keepImage), durable = true)
+    }
+
+    fun save() {
+        if (writeAttempted) {
+            error = "A previous save needs review. Check the destination calendar or pending changes in Settings before trying again. Your draft is retained."
             return
         }
         val file = image ?: return
@@ -147,43 +158,59 @@ internal fun ScreenshotPage(model: HamViewModel, uri: Uri?, onCancel: () -> Unit
             error = "Check the title, date, and time range."
             return
         }
-        val id = selectedCalendar?.id ?: run { error = "Choose a writable Home Assistant calendar"; return }
+        val source = selectedCalendar ?: run { error = "Choose a writable calendar"; return }
+        if (keepImage && model.offline.value) {
+            error = "Image storage needs a connection. Turn off Offline or choose to save without the image."
+            return
+        }
+        if ((keepImage || source.provider == CalendarProviderKind.HOME_ASSISTANT) && model.server.value.isBlank()) {
+            error = "Connect to Home Assistant in Settings for this destination or optional image storage."
+            return
+        }
         working = true
         error = ""
         scope.launch {
             try {
-                val stored = attachmentId ?: client.uploadScreenshot(file).also {
-                    attachmentId = it
-                    draftStore.save(ScreenshotDraft(file.name, title, date, start, end, allDay,
-                        venue, address, description, id, it, false,
-                        dateChoices.map(LocalDate::toString), savedDates, suggestedEnd, originalText), durable = true)
+                if (keepImage) {
+                    val stored = attachmentId ?: client.uploadScreenshot(file).also {
+                        attachmentId = it
+                        persist(false)
+                    }
+                    require(client.screenshot(stored).contentEquals(file.readBytes())) {
+                        "Stored image read-back differs from the selected image"
+                    }
                 }
-                require(client.screenshot(stored).contentEquals(file.readBytes())) {
-                    "Stored screenshot read-back differs from the selected image"
-                }
+                val details = description.trim() + if (keepImage && attachmentId != null)
+                    "\n\nHAM image: ham-attachment://$attachmentId\nOpen in HAM on a connected device." else ""
                 val location = ScreenshotExtraction.eventLocation(venue, address)
+                persist(true)
                 writeAttempted = true
-                draftStore.save(ScreenshotDraft(file.name, title, date, start, end, allDay,
-                    venue, address, description, id, stored, true,
-                    dateChoices.map(LocalDate::toString), savedDates, suggestedEnd, originalText), durable = true)
-                client.createScreenshotEvent(id, day, title, begins, finishes, location, description, stored, allowDuplicate)
-                model.setCalendarPreferences(model.calendarPreferences.value.used(id))
+                val completed = CompletableDeferred<Triple<Boolean, Boolean, String>>()
+                val result: (Boolean, Boolean, String) -> Unit = { accepted, sent, message ->
+                    completed.complete(Triple(accepted, sent, message))
+                }
+                if (allDay) model.create(source.id, day, title, details, location, done = {}, onResult = result)
+                else model.createTimed(source.id, day, begins!!.toString(), finishes!!.toString(), title,
+                    details, location, done = {}, onResult = result)
+                val outcome = completed.await()
+                if (!outcome.first) throw IllegalStateException(outcome.third)
+                // Accepted includes the canonical encrypted offline/pending queue. Never resubmit it.
+                savedDates = (savedDates + date).distinct()
                 model.activeAgenda.value = "Calendar"
                 model.calendarAnchor.value = day
-                model.refresh()
-                savedDates = (savedDates + date).distinct()
                 val next = dateChoices.firstOrNull { it.toString() !in savedDates }
                 if (next != null) {
                     date = next.toString()
                     dateConfirmed = false
-                    error = "Saved on $day. Review the next date before saving another event."
+                    writeAttempted = false
+                    persist(false)
+                    error = outcome.third + ". Review the next date before saving another event."
                 } else {
                     draftStore.clear()
                     onSaved()
                 }
             } catch (e: Exception) {
-                error = e.message ?: "Could not save; your reviewed event remains here."
-                if (error.contains("similar event", true)) duplicatePrompt = true
+                error = e.message ?: "Could not save; your reviewed event and image remain here."
             } finally { working = false }
         }
     }
@@ -213,11 +240,11 @@ internal fun ScreenshotPage(model: HamViewModel, uri: Uri?, onCancel: () -> Unit
                 val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
                 BitmapFactory.decodeFile(file.path, opts)
             }
-            if (preview != null) Image(preview.asImageBitmap(), "Selected screenshot",
+            if (preview != null) Image(preview.asImageBitmap(), "Selected image",
                 Modifier.fillMaxWidth().heightIn(max = 220.dp))
         }
         if (!ocrDone) {
-            Text("Review the screenshot, then read its text on this phone. The image is not sent to an AI service.")
+            Text("Review the image, then read its text on this phone. The image is not sent to an AI service.")
             Button(onClick = {
                 val file = image ?: return@Button
                 working = true
@@ -241,9 +268,9 @@ internal fun ScreenshotPage(model: HamViewModel, uri: Uri?, onCancel: () -> Unit
                     } catch (e: Exception) { error = e.message ?: "Could not read image" }
                     finally { working = false }
                 }
-            }, enabled = image != null && !working) { Text("Read screenshot") }
+            }, enabled = image != null && !working) { Text("Read image") }
         } else {
-            warnings.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            ScreenshotExtraction.reviewWarnings(warnings, date, start, allDay).forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             OutlinedTextField(title, { title = it }, label = { Text("Event title") }, modifier = Modifier.fillMaxWidth())
             if (dateChoices.size > 1) {
                 Text("Multiple dates found. Choose the intended date before saving each event.")
@@ -324,24 +351,43 @@ internal fun ScreenshotPage(model: HamViewModel, uri: Uri?, onCancel: () -> Unit
             if (descriptionOpen) OutlinedTextField(description, { description = it },
                 label = { Text("Description and original extracted text") },
                 modifier = Modifier.fillMaxWidth(), minLines = 4)
-            if (descriptionOpen && originalText.isNotBlank()) Text("Original screenshot text (kept on this device for review):\n$originalText",
+            if (descriptionOpen && originalText.isNotBlank()) Text("Original image text (kept on this device for review):\n$originalText",
                 style = MaterialTheme.typography.bodySmall)
-            Text("Screenshot: ${if (attachmentId == null) "ready to store securely on Save" else "stored in Home Assistant"}")
+            Row {
+                Switch(checked = keepImage, onCheckedChange = { keepImage = it }, enabled = !working && !writeAttempted && attachmentId == null)
+                Text("Keep original image in Home Assistant (optional)")
+            }
+            Text(if (keepImage) "The image will be stored on your configured Home Assistant server."
+                else "Save the event without attaching the image. Image storage is not required for this calendar.")
             Text("Destination calendar: ${selectedCalendar?.name ?: "Choose calendar"}")
-            if (selectedCalendar != null) Text(selectedCalendar.id, style = MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick = { chooser = true }) { Text("Change Calendar") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { save(false) }, enabled = !working && selectedCalendar != null) { Text("Save Event") }
+                Button(onClick = { save() }, enabled = !working && !writeAttempted && selectedCalendar != null) { Text("Save Event") }
                 OutlinedButton(onClick = ::cancel, enabled = !working) { Text("Cancel") }
             }
             Text("Edit Details above before saving.", style = MaterialTheme.typography.bodySmall)
         }
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        if (writeAttempted) {
+            Text("Save needs review. Your draft is retained; HAM will not automatically submit it again.")
+            TextButton(onClick = { reviewRetry = true }, enabled = !working) { Text("I checked the save result") }
+        }
+        if (keepImage || selectedCalendar?.provider == CalendarProviderKind.HOME_ASSISTANT || writeAttempted) {
+            TextButton(onClick = { persist(); onSettings() }, enabled = !working) {
+                Text(if (writeAttempted) "Review pending changes in Settings" else "Home Assistant settings")
+            }
+        }
         if (working) Text("Working…")
     }
     if (chooser) CalendarPicker(model, onDismiss = { chooser = false }) { calendarId = it; chooser = false }
-    if (duplicatePrompt) AlertDialog(onDismissRequest = { duplicatePrompt = false },
-        title = { Text("Similar event found") }, text = { Text("A matching title and date already exist on this calendar. Create another only if it is a separate event.") },
-        confirmButton = { Button(onClick = { duplicatePrompt = false; save(true) }) { Text("Create another") } },
-        dismissButton = { TextButton(onClick = { duplicatePrompt = false }) { Text("Review") } })
+    if (reviewRetry) AlertDialog(onDismissRequest = { reviewRetry = false },
+        title = { Text("Review before retrying") },
+        text = { Text("Check the destination calendar and HAM's pending changes in Settings. Retry only if this event is absent and no pending request will create it. An uncertain save may already have succeeded.") },
+        confirmButton = { TextButton(onClick = {
+            writeAttempted = false
+            persist(false)
+            reviewRetry = false
+            error = "Review the details, then tap Save Event to retry."
+        }) { Text("No event or pending request — allow retry") } },
+        dismissButton = { TextButton(onClick = { reviewRetry = false }) { Text("Keep draft without retrying") } })
 }

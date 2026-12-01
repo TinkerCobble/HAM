@@ -1,6 +1,7 @@
 package com.tinkercobble.ham
 
 import android.os.Bundle
+import com.tinkercobble.ham.data.EventEntryTime
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -268,7 +269,11 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
     var screenshotUri by remember { mutableStateOf<Uri?>(null) }
     var photoImportUri by remember { mutableStateOf<Uri?>(null) }
     val screenshotPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) { screenshotUri = uri; showPage("Screenshot") }
+        if (uri != null) { photoImportUri = uri; showPage("Image Action") }
+    }
+    var importCameraUri by remember { mutableStateOf<Uri?>(null) }
+    val importCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        if (saved) { photoImportUri = importCameraUri; showPage("Image Action") }
     }
     LaunchedEffect(sharedScreenshot) {
         if (sharedScreenshot != null) { photoImportUri = sharedScreenshot; showPage("Image Action"); clearShare() }
@@ -484,8 +489,8 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                 Text("No calendars found yet", style = MaterialTheme.typography.headlineSmall)
                                 Text("Connect an existing calendar to see events, or create a local calendar on this device.")
                                 Button(onClick = ::openSetup) { Text("+ Add Calendar") }
-                                OutlinedButton(onClick = { photoImportUri = null; showPage("Photo Appointments") }) {
-                                    Text("Import Appointments from Photo")
+                                OutlinedButton(onClick = { photoImportUri = null; showPage("Image Action") }) {
+                                    Text("Import from image")
                                 }
                             } else when (page) {
                                 "Today" -> TodayPage(model, ::openCalendars, ::openSetup) { eventCopy = it; showPage("Quick Add") }
@@ -495,9 +500,9 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                     onFocusConsumed = { focusExistingEvent = null })
                                 "Quick Add" -> QuickAddPage(model, quickAddSlot, { quickAddSlot = null },
                                     eventCopy, { eventCopy = null }, onScreenshot = {
-                                    screenshotPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    photoImportUri = null; showPage("Image Action")
                                     }, onResume = { screenshotUri = null; showPage("Screenshot") },
-                                    onPhotoImport = { photoImportUri = null; showPage("Photo Appointments") },
+
                                     onAddCalendar = ::openSetup, onOpenExisting = { event ->
                                         model.calendars.value.firstOrNull { it.id == event.calendarId }?.let { source ->
                                             if (!model.isCalendarVisible(source)) model.setCalendarVisible(source, true)
@@ -515,17 +520,29 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                 "Screenshot" -> ScreenshotPage(model, screenshotUri,
                                     onCancel = { screenshotUri = null; goBack() },
                                     onSaved = { screenshotUri = null; model.activeAgenda.value = "Calendar";
-                                        pageHistory.clear(); page = "Calendar" })
+                                        pageHistory.clear(); page = "Calendar" },
+                                    onSettings = { screenshotUri = null; showPage("Settings") })
                                 "Photo Appointments" -> PhotoAppointmentPage(model, photoImportUri,
                                     onCancel = { photoImportUri = null; goBack() },
                                     onOpenCalendar = { date -> model.calendarAnchor.value = date; photoImportUri = null;
                                         pageHistory.clear(); page = "Calendar" })
                                 "Image Action" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Text("Use shared photo", style = MaterialTheme.typography.headlineSmall)
-                                    Button(onClick = { showPage("Photo Appointments") }) { Text("Import Appointments from Photo") }
-                                    OutlinedButton(onClick = { screenshotUri = photoImportUri; photoImportUri = null; showPage("Screenshot") }) {
-                                        Text("Add one event from screenshot")
+                                    Text("Import from image", style = MaterialTheme.typography.headlineSmall)
+                                    Text("Use a photo or screenshot. Review extracted details before saving.")
+                                    OutlinedButton(onClick = { screenshotPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                                        Text(if (photoImportUri == null) "Choose image" else "Choose a different image")
                                     }
+                                    OutlinedButton(onClick = {
+                                        val file = java.io.File(context.cacheDir, "appointment_photos/${java.util.UUID.randomUUID()}.jpg")
+                                        file.parentFile?.mkdirs()
+                                        val target = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.photo_import", file)
+                                        importCameraUri = target
+                                        importCamera.launch(target)
+                                    }) { Text("Take photo") }
+                                    Button(onClick = { screenshotUri = photoImportUri; photoImportUri = null; showPage("Screenshot") }, enabled = photoImportUri != null) {
+                                        Text("One event")
+                                    }
+                                    OutlinedButton(onClick = { showPage("Photo Appointments") }, enabled = photoImportUri != null) { Text("Appointment list") }
                                     TextButton(onClick = { photoImportUri = null; goBack() }) { Text("Cancel") }
                                 }
                                 "Tasks" -> TasksPage(model)
@@ -698,7 +715,7 @@ private fun FindTimePage(model: HamViewModel, onChoose: (String, String) -> Unit
     var buffer by remember { mutableStateOf("15") }
     var calendarPickerOpen by remember { mutableStateOf(false) }
     var calendarQuery by remember { mutableStateOf("") }
-    val time = remember { DateTimeFormatter.ofPattern("HH:mm") }
+    val time = remember { com.tinkercobble.ham.data.EventEntryTime.formatter() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Find Time", style = MaterialTheme.typography.headlineMedium)
@@ -710,10 +727,8 @@ private fun FindTimePage(model: HamViewModel, onChoose: (String, String) -> Unit
         }
         RefreshStatus(model)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(opening, { opening = it }, label = { Text("From HH:mm") },
-                singleLine = true, modifier = Modifier.weight(1f))
-            OutlinedTextField(closing, { closing = it }, label = { Text("Until HH:mm") },
-                singleLine = true, modifier = Modifier.weight(1f))
+            EventTimeField(opening, { opening = it }, "From", Modifier.weight(1f))
+            EventTimeField(closing, { closing = it }, "Until", Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(duration, { duration = it }, label = { Text("Minutes needed") },
@@ -734,7 +749,7 @@ private fun FindTimePage(model: HamViewModel, onChoose: (String, String) -> Unit
                 color = MaterialTheme.colorScheme.error)
         } else {
             val slots = runCatching { FindTime.suggest(day, model.availabilityEvents,
-                LocalTime.parse(opening.trim()), LocalTime.parse(closing.trim()),
+                requireNotNull(EventEntryTime.parse(opening)), requireNotNull(EventEntryTime.parse(closing)),
                 duration.toInt(), buffer.toInt()) }
             slots.fold(onSuccess = { suggestions ->
                 if (suggestions.isEmpty()) Text("No open time in this window. Try another day or shorter duration.")
@@ -1286,19 +1301,19 @@ private fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: Ham
         (event.provider == CalendarProviderKind.ANDROID || event.provider == CalendarProviderKind.CALDAV)
     val dateChanged = (canEditAllDayDate || canEditTimedDate) && newDateText != event.date.toString()
     val dateValid = !dateChanged || newDate != null
-    val timeFormat = remember { java.time.format.DateTimeFormatter.ofPattern("HH:mm") }
+    val timeFormat = remember { com.tinkercobble.ham.data.EventEntryTime.formatter() }
     val originalStartText = startLocal?.format(timeFormat).orEmpty()
     val originalEndText = endLocal?.format(timeFormat).orEmpty()
     var startText by remember(event.identity) { mutableStateOf(originalStartText) }
     var endText by remember(event.identity) { mutableStateOf(originalEndText) }
+    val providerStart = EventEntryTime.parse(startText)?.toString().orEmpty()
+    val providerEnd = EventEntryTime.parse(endText)?.toString().orEmpty()
     val timeChanged = canEditTime && (startText != originalStartText || endText != originalEndText)
     val timedValid = !(timeChanged || (canEditTimedDate && dateChanged)) || runCatching {
-        com.tinkercobble.ham.data.TimedEventTime.parse(newDate ?: event.date, startText, endText)
+        com.tinkercobble.ham.data.TimedEventTime.parse(newDate ?: event.date, providerStart, providerEnd)
     }.isSuccess
     val attachmentId = remember(event.identity) {
-        if (event.provider == CalendarProviderKind.HOME_ASSISTANT)
-            Regex("ham-attachment://([0-9a-f-]{36})").find(event.description)?.groupValues?.get(1)
-        else null
+        Regex("ham-attachment://([0-9a-f-]{36})").find(event.description)?.groupValues?.get(1)
     }
     var attachmentImage by remember(event.identity) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var attachmentError by remember(event.identity) { mutableStateOf("") }
@@ -1348,13 +1363,11 @@ private fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: Ham
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
             if (canEditTime) {
-                Text(if (editableSeries) "Change time for every occurrence (24-hour HH:mm)" else
-                    "Change same-day time (24-hour HH:mm)", style = MaterialTheme.typography.labelMedium)
+                Text(if (editableSeries) "Change time for every occurrence " else
+                    "Change same-day time ", style = MaterialTheme.typography.labelMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(startText, { startText = it }, label = { Text("Start time") },
-                        singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(endText, { endText = it }, label = { Text("End time") },
-                        singleLine = true, modifier = Modifier.weight(1f))
+                    EventTimeField(startText, { startText = it }, "Start time", Modifier.weight(1f))
+                    EventTimeField(endText, { endText = it }, "End time", Modifier.weight(1f))
                 }
                 if (!timedValid) Text("Choose valid times with the end later on the same day.",
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -1504,13 +1517,13 @@ private fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: Ham
             confirmTimeChange = false
             when (event.provider) {
                 CalendarProviderKind.ANDROID -> if (editableSeries)
-                    model.editTimedAndroidSeries(source, event, title, startText, endText, close) else
-                    model.editTimedAndroid(source, event, title, startText, endText,
+                    model.editTimedAndroidSeries(source, event, title, providerStart, providerEnd, close) else
+                    model.editTimedAndroid(source, event, title, providerStart, providerEnd,
                         close, newDate ?: event.date)
-                CalendarProviderKind.HOME_ASSISTANT -> model.editTimedHomeAssistant(source, event, title, startText, endText, close)
+                CalendarProviderKind.HOME_ASSISTANT -> model.editTimedHomeAssistant(source, event, title, providerStart, providerEnd, close)
                 CalendarProviderKind.CALDAV -> if (editableSeries)
-                    model.editTimedDavSeries(source, event, title, startText, endText, close) else
-                    model.editTimedDav(source, event, title, startText, endText, close,
+                    model.editTimedDavSeries(source, event, title, providerStart, providerEnd, close) else
+                    model.editTimedDav(source, event, title, providerStart, providerEnd, close,
                         newDate ?: event.date)
                 CalendarProviderKind.ICS -> Unit
             }
@@ -1760,7 +1773,7 @@ private fun AndroidReminderDialog(source: CalendarSource, event: AgendaEvent, cl
 @Composable
 private fun QuickAddPage(model: HamViewModel, suggestedSlot: Pair<String, String>?,
     onSuggestionApplied: () -> Unit, copyRequest: EventCopyRequest?, onCopyConsumed: () -> Unit,
-    onScreenshot: () -> Unit, onResume: () -> Unit, onPhotoImport: () -> Unit,
+    onScreenshot: () -> Unit, onResume: () -> Unit,
     onAddCalendar: () -> Unit, onOpenExisting: (AgendaEvent) -> Unit) {
     val context = LocalContext.current
     val templateStore = remember(context) { EventTemplateStore(context) }
@@ -1809,18 +1822,17 @@ private fun QuickAddPage(model: HamViewModel, suggestedSlot: Pair<String, String
     Column(Modifier.fillMaxSize().verticalScroll(formScroll), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Text("Quick Add", style = MaterialTheme.typography.headlineMedium)
     TextButton(onClick = { toolsOpen = !toolsOpen }) {
-        Text(if (toolsOpen) "Hide screenshot, import and templates" else "Screenshot, import or template")
+        Text(if (toolsOpen) "Hide imports and templates" else "Import or use a template")
     }
     if (toolsOpen) {
-    OutlinedButton(onClick = onScreenshot) { Text("Add from Screenshot") }
-    OutlinedButton(onClick = onPhotoImport) { Text("Import Appointments from Photo") }
+    OutlinedButton(onClick = onScreenshot) { Text("Import from image") }
     OutlinedButton(onClick = { importPicker.launch(arrayOf("*/*")) },
         enabled = !importing && !model.loading.value) {
         Text(if (importing) "Reading ICS file…" else "Open ICS event file")
     }
     if (importError.isNotBlank()) Text(importError, color = MaterialTheme.colorScheme.error)
     if (com.tinkercobble.ham.data.ScreenshotDraftStore(LocalContext.current).load() != null)
-        TextButton(onClick = onResume) { Text("Resume screenshot draft") }
+        TextButton(onClick = onResume) { Text("Resume image draft") }
     }
     Text("Create an event on a calendar you choose.", Modifier.padding(vertical = 8.dp))
     EventDateField(model.selectedDate.value.toString()) { chosen ->

@@ -271,37 +271,6 @@ class HomeAssistantClient(context: Context) {
         finally { connection.disconnect() }
     }
 
-    suspend fun createScreenshotEvent(sourceId: String, date: LocalDate, title: String,
-        start: LocalTime?, end: LocalTime?, location: String, description: String,
-        attachmentId: String, allowDuplicate: Boolean = false): AgendaEvent {
-        val source = CalendarSelection.resolveWritable(sourceId, calendars())
-            ?: error("Calendar unavailable or read-only. Choose another calendar.")
-        require(title.isNotBlank()) { "Enter an event title" }
-        require(start == null && end == null || start != null && end != null && end.isAfter(start)) {
-            "Enter a valid start and end time, or choose all-day"
-        }
-        require(Regex("[0-9a-f-]{36}").matches(attachmentId)) { "Invalid screenshot reference" }
-        // A fresh read is mandatory; this also makes a retry after a lost service response safe.
-        val existing = events(listOf(source), date, date.plusDays(2))
-        val marker = "ham-attachment://$attachmentId"
-        existing.firstOrNull { it.description.contains(marker) }?.let { return it }
-        if (!allowDuplicate && existing.any { it.date == date && it.summary.equals(title.trim(), true) })
-            error("A similar event already exists on this calendar and date. Review it before saving another.")
-        val data = JSONObject().put("entity_id", source.id).put("summary", title.trim())
-            .put("description", description.trim() + "\n\nHAM screenshot: $marker\nOpen in HAM on a connected device.")
-            .put("location", location.trim())
-        if (start == null || end == null) {
-            data.put("start_date", date.toString()).put("end_date", date.plusDays(1).toString())
-        } else {
-            val zone = ZoneId.systemDefault()
-            data.put("start_date_time", date.atTime(start).atZone(zone).toOffsetDateTime().toString())
-                .put("end_date_time", date.atTime(end).atZone(zone).toOffsetDateTime().toString())
-        }
-        request("/api/services/calendar/create_event", data)
-        return events(listOf(source), date, date.plusDays(2)).firstOrNull { it.description.contains(marker) }
-            ?: error("Home Assistant accepted the request, but event read-back is pending. Do not retry until the calendar refreshes.")
-    }
-
     suspend fun updateTitle(source: CalendarSource, event: AgendaEvent, title: String): Boolean =
         updateEvent(source, event, title)
 
