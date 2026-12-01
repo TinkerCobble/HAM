@@ -55,6 +55,7 @@ import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import com.tinkercobble.ham.data.EventEntryTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.util.UUID
@@ -102,7 +103,7 @@ internal fun PhotoAppointmentPage(model: HamViewModel, initialUri: Uri?,
     }
     fun reviewed(row: AppointmentReviewRow): PhotoAppointment? {
         val date = runCatching { LocalDate.parse(row.date) }.getOrNull() ?: return null
-        val start = runCatching { LocalTime.parse(row.start) }.getOrNull() ?: return null
+        val start = runCatching { requireNotNull(EventEntryTime.parse(row.start)) }.getOrNull() ?: return null
         val minutes = row.duration.toIntOrNull()?.takeIf { it in 1..720 }
         return row.detected.copy(date = date, start = start, durationMinutes = minutes)
     }
@@ -196,7 +197,7 @@ internal fun PhotoAppointmentPage(model: HamViewModel, initialUri: Uri?,
             try {
                 for (row in checked) {
                     val day = runCatching { LocalDate.parse(row.date) }.getOrNull()
-                    val start = runCatching { LocalTime.parse(row.start) }.getOrNull()
+                    val start = runCatching { requireNotNull(EventEntryTime.parse(row.start)) }.getOrNull()
                     val minutes = row.duration.toIntOrNull()
                     val source = row.calendarId?.let(model::selectedWritable)
                     if (day == null || start == null || minutes == null || minutes !in 1..720 ||
@@ -247,7 +248,7 @@ internal fun PhotoAppointmentPage(model: HamViewModel, initialUri: Uri?,
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Import Appointments from Photo", style = MaterialTheme.typography.headlineSmall)
+        Text("Import appointment list", style = MaterialTheme.typography.headlineSmall)
         Text("Photos are read on this device. HAM will not save any appointment until you review and select it.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -327,13 +328,13 @@ internal fun PhotoAppointmentPage(model: HamViewModel, initialUri: Uri?,
             }
             TextButton(onClick = { rows = rows.map { row -> row.copy(selected = row.match == PhotoMatchKind.NEW &&
                 row.detected.warnings.isEmpty() && profile?.rule(row.detected.originalCode)?.needsConfirmation == false &&
-                runCatching { LocalDateTime.of(LocalDate.parse(row.date), LocalTime.parse(row.start))
+                runCatching { LocalDateTime.of(LocalDate.parse(row.date), requireNotNull(EventEntryTime.parse(row.start)))
                     .atZone(profile?.zoneId() ?: ZoneId.systemDefault()).toInstant().isAfter(Instant.now()) }.getOrDefault(false)) } },
                 enabled = !busy && scan?.unverifiedCalendars?.isEmpty() == true) { Text("Select all missing appointments") }
             rows.forEach { row ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        val past = runCatching { LocalDateTime.of(LocalDate.parse(row.date), LocalTime.parse(row.start))
+                        val past = runCatching { LocalDateTime.of(LocalDate.parse(row.date), requireNotNull(EventEntryTime.parse(row.start)))
                             .atZone(profile?.zoneId() ?: ZoneId.systemDefault()).toInstant().isBefore(Instant.now()) }.getOrDefault(false)
                         val needsReview = row.detected.warnings.isNotEmpty() ||
                             profile?.rule(row.detected.originalCode)?.needsConfirmation != false
@@ -363,13 +364,13 @@ internal fun PhotoAppointmentPage(model: HamViewModel, initialUri: Uri?,
                         OutlinedTextField(row.date, { value -> update(row.id) { it.copy(date = value, match = null, selected = false) }; scan = null },
                             label = { Text("Date YYYY-MM-DD") }, modifier = Modifier.fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(row.start, { value -> update(row.id) { it.copy(start = value, match = null, selected = false) }; scan = null },
-                                label = { Text("Start HH:MM") }, modifier = Modifier.weight(1f))
+                            EventTimeField(row.start, { value -> update(row.id) { it.copy(start = value, match = null, selected = false) }; scan = null },
+                                label = "Starts", modifier = Modifier.weight(1f))
                             OutlinedTextField(row.duration, { value -> update(row.id) { it.copy(duration = value, match = null, selected = false) }; scan = null },
                                 label = { Text("Minutes") }, modifier = Modifier.weight(1f))
                         }
-                        val endTime = runCatching { LocalTime.parse(row.start).plusMinutes(row.duration.toLong()) }.getOrNull()
-                        Text("End: ${endTime?.toString() ?: "check start and duration"}")
+                        val endTime = runCatching { requireNotNull(EventEntryTime.parse(row.start)).plusMinutes(row.duration.toLong()) }.getOrNull()
+                        Text("End: ${endTime?.let { EventEntryTime.display(it) } ?: "check start and duration"}")
                         OutlinedTextField(row.title, { value -> update(row.id) { it.copy(title = value, match = null, selected = false) }; scan = null },
                             label = { Text("Event title") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(row.location, { value -> update(row.id) { it.copy(location = value) } },

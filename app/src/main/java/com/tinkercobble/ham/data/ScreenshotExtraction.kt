@@ -42,14 +42,21 @@ object ScreenshotExtraction {
             runCatching { LocalDate.of(year, match.groupValues[1].toInt(), match.groupValues[2].toInt()) }
                 .getOrNull()?.let { dates += it }
         }
-        val range = timeRange.find(text)
+        val clockText = text.replace(Regex("(?i)\\b([ap])\\s*\\.\\s*m\\.?"), "$1M")
+            .replace(Regex("(?<=\\d)\\s*:\\s*(?=\\d)"), ":")
+        val expiry = Regex("(?i)\\b(?:expires?|expiration|expiry)\\b[^\\n]*").find(clockText)
+        val expiryTime = expiry?.let { singleTime.find(it.value) ?: singleTime.find(clockText.substring(it.range.last + 1).lineSequence().firstOrNull { line -> line.isNotBlank() }.orEmpty()) }
+        val range = if (expiryTime == null) timeRange.find(clockText) else null
         fun clock(hour: String, minute: String, meridiem: String): LocalTime {
             val h = hour.toInt() % 12 + if (meridiem.equals("PM", true)) 12 else 0
             return LocalTime.of(h, minute.ifBlank { "0" }.toInt())
         }
         val suffix = range?.groupValues?.get(6).orEmpty()
         val firstSuffix = range?.groupValues?.get(3)?.ifBlank { suffix }.orEmpty()
-        val alone = if (range == null) singleTime.find(text) else null
+        val times = singleTime.findAll(clockText).toList()
+        val alone = expiryTime ?: if (range == null && times.size == 1) times.single() else null
+        if (expiryTime != null) warnings += "Expiration time selected. Confirm that this is when you want the event to start."
+        else if (range == null && times.size > 1) warnings += "Several times found. Choose the intended event time."
         val start = if (range != null) clock(range.groupValues[1], range.groupValues[2], firstSuffix)
             else alone?.let { clock(it.groupValues[1], it.groupValues[2], it.groupValues[3]) }
         val end = if (range != null) clock(range.groupValues[4], range.groupValues[5], suffix) else null
@@ -73,6 +80,15 @@ object ScreenshotExtraction {
             !street.containsMatchIn(line) }.orEmpty()
         return ScreenshotSuggestion(title, dates.distinct(), start, end, venue, addresses.firstOrNull().orEmpty(),
             text.trim(), warnings.distinct())
+    }
+
+    fun reviewWarnings(warnings: List<String>, date: String, start: String, allDay: Boolean): List<String> {
+        val validDate = runCatching { LocalDate.parse(date.trim()) }.isSuccess
+        val validTime = allDay || EventEntryTime.parse(start) != null
+        return warnings.filterNot {
+            (validTime && it == "No time found. Choose a time or all-day.") ||
+                (validDate && it == "No unambiguous date with a year found. Enter the date.")
+        }
     }
 
     fun eventLocation(venue: String, address: String): String {
