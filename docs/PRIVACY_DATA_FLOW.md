@@ -1,5 +1,12 @@
 # HAM data flow in the canonical source
 
+
+## Version 0.3.51 / code167
+
+Unifies photo and screenshot import under Import from image. Reviewed events use the selected calendar provider; original-image storage in Home Assistant is optional. Locale-aware time editing retains AM/PM in US locale. Explicit expiration labels are recognized, ambiguous times require review, and resolved missing-time warnings clear. Uncertain saves retain a protected draft until reviewed before retry.
+
+200 unit tests, debug/release builds and lint, focused Android 9/16 provider/UI tests and signed Note8 in-place acceptance passed. Pixel installation and real optional HA attachment acceptance remain unverified. No new permission, telemetry or network destination. Only generic source and synthetic fixtures are included. This source accompanies the owner-approved code167 publication.
+
 Code166 makes Keep until Done optional for each HAM local event reminder. Only opted-in pins retain the title, end, location and exact source/occurrence identity in the existing Android Keystore AES-GCM local reminder store; ordinary reminders retain no event text. Alarm and action intents contain an opaque reminder ID. The unlocked notification may display full event details, with a generic public lock-screen version. Done removes the protected snapshot; confirmed removal or successful complete calendar reads reconcile the reminder, while failed/offline reads do not infer deletion. Android backup is disabled. No new network endpoint, analytics, external server, or Android permission is added.
 
 Code164 adds a user-triggered read-only exact-event lookup in the existing Android Calendar Provider, using the app's existing calendar read permission. Its result stays in the current UI state so the user can open an already saved event. No new network request, permission, analytics, calendar write, or external HAM service is involved. The public download/feed remains code146 until release acceptance and corresponding audited source/artifact publication complete.

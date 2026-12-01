@@ -3,7 +3,6 @@ package com.tinkercobble.ham
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
-import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.OutlinedButton
@@ -43,19 +42,23 @@ internal fun EventTimeField(value: String, onValueChange: (String) -> Unit, labe
     modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val clock = EventEntryTime.parse(value)
-    val formatted = clock?.format(DateTimeFormatter.ofPattern(
-        if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"))
+    val formatted = clock?.let { EventEntryTime.display(it) }
     var focused by remember { mutableStateOf(false) }
+    var editText by remember(value) { mutableStateOf(value) }
     Row(modifier) {
-        OutlinedTextField(if (focused) value else formatted ?: value, onValueChange, label = { Text(label) },
+        OutlinedTextField(if (focused) editText else formatted ?: value, { editText = it; onValueChange(it) }, label = { Text(label) },
             supportingText = { if (value.isNotBlank() && clock == null) Text("Enter a time, such as 3:30 PM") },
             isError = value.isNotBlank() && clock == null,
-            singleLine = true, modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused })
+            singleLine = true, modifier = Modifier.weight(1f).onFocusChanged {
+                if (it.isFocused && !focused) editText = formatted ?: value
+                focused = it.isFocused
+            })
         OutlinedButton(onClick = {
             val current = clock ?: LocalTime.of(9, 0)
             TimePickerDialog(context, { _, hour, minute ->
-                onValueChange(LocalTime.of(hour, minute).toString())
-            }, current.hour, current.minute, DateFormat.is24HourFormat(context)).show()
+                onValueChange(EventEntryTime.display(LocalTime.of(hour, minute)))
+            }, current.hour, current.minute,
+                !EventEntryTime.display(LocalTime.of(15, 0)).contains(Regex("(?i)[ap]\\.?m"))).show()
         }) { Text("Clock") }
     }
 }

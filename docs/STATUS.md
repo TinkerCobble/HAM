@@ -1,5 +1,12 @@
 # Public HAM status — 2026-11-27
 
+
+## Version 0.3.51 / code167
+
+Unifies photo and screenshot import under Import from image. Reviewed events use the selected calendar provider; original-image storage in Home Assistant is optional. Locale-aware time editing retains AM/PM in US locale. Explicit expiration labels are recognized, ambiguous times require review, and resolved missing-time warnings clear. Uncertain saves retain a protected draft until reviewed before retry.
+
+200 unit tests, debug/release builds and lint, focused Android 9/16 provider/UI tests and signed Note8 in-place acceptance passed. Pixel installation and real optional HA attachment acceptance remain unverified. No new permission, telemetry or network destination. Only generic source and synthetic fixtures are included. This source accompanies the owner-approved code167 publication.
+
 ## Local code166 source audit — publication pending
 
 This isolated public-source branch adds opt-in Keep until Done to the existing local reminder scheduler. Ordinary reminders remain generic. The opt-in snapshot is encrypted in the app's Android Keystore-backed local store, while the lock-screen preview remains generic. Synthetic unit and Android instrumentation tests cover long event text, all-day and recurring occurrences, notification actions, permission denial, and reboot rescheduling. The same signed code166 APK passed in-place Note8 and Pixel 8 installation with matching hashes and preserved first-install times; both opened HAM and the Pinned Reminders screen. The Note8 used one disposable synthetic Android event to verify a real alert and Done cleanup. The public source, website download and update feed remain at code146 until source publication, CI, and remaining release gates pass.
