@@ -58,4 +58,24 @@ class ScreenshotExtractionTest {
         assertEquals(2, result.dates.size)
         assertTrue(result.description.contains("always on the job"))
     }
+    @Test fun receiptUsesExplicitExpirationRatherThanPurchaseTime() {
+        val result = ScreenshotExtraction.parse("Parking expires\n12 : 45 P. M.\nTransaction details\nTime: 10:45 AM\n12/01/26")
+        assertEquals(LocalTime.of(12, 45), result.start)
+        assertNull(result.end)
+        assertTrue(result.warnings.any { it.contains("Expiration") })
+    }
+
+    @Test fun unrelatedTimesAreNotInventedAsAnEventRange() {
+        val result = ScreenshotExtraction.parse("Receipt\nPurchased 10:45 AM\nPrinted 11:15 AM")
+        assertNull(result.start)
+        assertNull(result.end)
+        assertTrue(result.warnings.any { it.contains("Several times") })
+    }
+
+    @Test fun correctedFieldsClearMissingValueWarnings() {
+        val warnings = ScreenshotExtraction.parse("Example event").warnings
+        assertTrue(ScreenshotExtraction.reviewWarnings(warnings, "", "", false).isNotEmpty())
+        assertTrue(ScreenshotExtraction.reviewWarnings(warnings, "2026-12-01", "3:27 PM", false).isEmpty())
+        assertTrue(ScreenshotExtraction.reviewWarnings(warnings, "2026-12-01", "", true).isEmpty())
+    }
 }

@@ -20,6 +20,7 @@ data class ScreenshotDraft(
     val dateChoices: List<String> = emptyList(), val savedDates: List<String> = emptyList(),
     val suggestedEnd: Boolean = false,
     val originalText: String = "",
+    val keepImage: Boolean = false,
 )
 
 /** One private, encrypted unsent draft. Its image stays in the app's private files directory. */
@@ -51,7 +52,7 @@ class ScreenshotDraftStore(private val context: Context) {
             .put("write_attempted", draft.writeAttempted).put("date_choices", JSONArray(draft.dateChoices))
             .put("saved_dates", JSONArray(draft.savedDates))
             .put("suggested_end", draft.suggestedEnd)
-            .put("original_text", draft.originalText).toString()
+            .put("original_text", draft.originalText).put("keep_image", draft.keepImage).toString()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val encoded = Base64.encodeToString(cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
@@ -74,7 +75,7 @@ class ScreenshotDraftStore(private val context: Context) {
             if (value.isNull("calendar")) null else value.optString("calendar").ifBlank { null },
             if (value.isNull("attachment")) null else value.optString("attachment").ifBlank { null },
             value.optBoolean("write_attempted"), strings("date_choices"), strings("saved_dates"),
-            value.optBoolean("suggested_end"), value.optString("original_text"))
+            value.optBoolean("suggested_end"), value.optString("original_text"), value.optBoolean("keep_image"))
             .takeIf { image(it) != null }
     } catch (_: Exception) { null }
 

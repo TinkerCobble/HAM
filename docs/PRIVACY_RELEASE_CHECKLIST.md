@@ -1,5 +1,12 @@
 # HAM privacy gate for public files
 
+
+## Version 0.3.51 / code167
+
+Unifies photo and screenshot import under Import from image. Reviewed events use the selected calendar provider; original-image storage in Home Assistant is optional. Locale-aware time editing retains AM/PM in US locale. Explicit expiration labels are recognized, ambiguous times require review, and resolved missing-time warnings clear. Uncertain saves retain a protected draft until reviewed before retry.
+
+200 unit tests, debug/release builds and lint, focused Android 9/16 provider/UI tests and signed Note8 in-place acceptance passed. Pixel installation and real optional HA attachment acceptance remain unverified. No new permission, telemetry or network destination. Only generic source and synthetic fixtures are included. This source accompanies the owner-approved code167 publication.
+
 For code146, use a separate staged candidate lock with `scripts/privacy_artifacts.py --staged --lock` while the committed live lock still points to the older release. Advance `release/privacy-artifacts.json` only after the signed APK, matching source ZIP, website page and canonical update feed are live and byte-verified. The script selects the canonical or legacy DEV feed from the pinned package, and the old DEV route remains separately available. Run current/history Gitleaks and source checks before each public push; scan the exact signed APK/source and published site before advancing the feed.
 
 The canonical code124 source is a separate public snapshot of the one-package app. The existing `release/privacy-artifacts.json` and live-artifact workflow still pin the preserved historical DEV download; a green legacy live check does not validate code124. For canonical promotion, run `scripts/privacy_check.py`, Gitleaks current/history, inspect the complete source diff and exact source ZIP, check the Note8-signed APK signer/package/version/hash, run the website candidate verifier against the actual signed APK and ZIP, scan the staged site and both artifacts for private content, then fetch the live versioned downloads and compare SHA-256. Keep earlier immutable artifacts. Record remaining runtime limitations without claiming them complete.
