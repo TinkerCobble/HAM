@@ -2559,11 +2559,26 @@ private fun SearchPage(model: HamViewModel, openCalendars: (String?) -> Unit,
 }
 
 @Composable
-private fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
+internal fun SettingsLink(title: String, summary: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+        .padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text("›", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+@Composable
+internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
     openSetup: Boolean, onSetupConsumed: () -> Unit, onUpdateAvailable: (AvailableUpdate) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var address by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf(model.server.value) }
+    var section by remember { mutableStateOf("Settings") }
+    var appearanceChoice by remember { mutableStateOf<String?>(null) }
+    BackHandler(section != "Settings") { section = if (section in listOf("Home Assistant", "Android calendars", "Other accounts", "Offline & pending")) "Connections" else "Settings" }
     var error by remember { mutableStateOf("") }
     var updateMessage by remember { mutableStateOf("") }
     var checkingUpdate by remember { mutableStateOf(false) }
@@ -2586,7 +2601,7 @@ private fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
     var discardHaId by remember { mutableStateOf<java.util.UUID?>(null) }
     var retryHaId by remember { mutableStateOf<java.util.UUID?>(null) }
     val androidCalendarPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) { model.enableAndroidCalendars(); onConnected() }
+        if (granted) { model.enableAndroidCalendars(); manageOpen = true }
         else error = "Android calendar access was not granted. You can enable it later."
     }
     val androidWritePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -2616,7 +2631,8 @@ private fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
     }
     if (manageOpen) {
         ManageCalendarsPage(model, onBack = { manageOpen = false },
-            onAddCalendar = { manageOpen = false; setupOpen = true })
+            onAddCalendar = { manageOpen = false; setupOpen = true },
+            onFindCalendar = { manageOpen = false; section = "Find a calendar" })
         return
     }
     if (privacyOpen) {
@@ -2634,32 +2650,75 @@ private fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
             onSync = model::syncGlobalSettings, onBack = { syncOpen = false })
         return
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Text("Calendar", style = MaterialTheme.typography.headlineMedium)
-    Button(onClick = { setupOpen = true }) { Text("+ Add Calendar") }
-    Text("Connect an existing calendar or create a local one. Manage visibility after connecting.",
-        style = MaterialTheme.typography.bodySmall)
-    Text("Default Calendar Format", style = MaterialTheme.typography.titleMedium)
+    Column(Modifier.fillMaxSize().verticalScroll(remember(section) { androidx.compose.foundation.ScrollState(0) }), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (section != "Settings") TextButton(onClick = {
+        section = if (section in listOf("Home Assistant", "Android calendars", "Other accounts", "Offline & pending")) "Connections" else "Settings"
+    }) { Text("‹ Back") }
+    Text(section, style = MaterialTheme.typography.headlineMedium)
+    if (section == "Settings") {
+        SettingsLink("Calendars", "${model.calendars.value.size} available · ${model.calendars.value.count { model.isCalendarVisible(it) }} shown") { manageOpen = true }
+        SettingsLink("Connections", if (model.connected.value) "Home Assistant configured · review status" else "Home Assistant not connected") { section = "Connections" }
+        SettingsLink("Appearance", "${model.calendarPreferences.value.defaultView.label} · ${model.weekStart.value.label}") { section = "Appearance" }
+        SettingsLink("Reminders", "Notification permissions and delivery") { section = "Reminders" }
+        SettingsLink("Backup & settings sync", "Backup, restore and device settings") { section = "Backup & settings sync" }
+        SettingsLink("Updates", "Version ${BuildConfig.VERSION_NAME} · check for updates") { section = "Updates" }
+        SettingsLink("Help & privacy", "Connection details and privacy") { privacyOpen = true }
+        SettingsLink("Missing a calendar?", "Find hidden calendars or connect a source") { section = "Find a calendar" }
+    }
+    if (section == "Find a calendar") {
+        Text("Calendars can be hidden, outside your selected group, or supplied by a disconnected account.")
+        SettingsLink("Review calendar visibility", "Search all discovered calendars, including hidden ones") { manageOpen = true }
+        SettingsLink("Home Assistant", if (model.connected.value) "Review connection and refresh" else "Not connected · connect to find its calendars") { section = "Home Assistant" }
+        SettingsLink("Android & Google calendars", if (model.androidEnabled.value && model.androidPermissionGranted.value) "Enabled · review phone calendars" else "Allow access to calendars on this phone") { section = "Android calendars" }
+        SettingsLink("Add another calendar", "iCloud, calendar subscription or other source") { setupOpen = true }
+        if (model.offline.value) SettingsLink("Offline is on", "Open Offline settings to resume remote reads") { section = "Offline & pending" }
+        SettingsLink("Refresh calendars", "Check connected sources again") { model.refresh() }
+    }
+    if (section == "Connections") {
+        SettingsLink("Home Assistant", if (model.connected.value) "Configured · check connection details" else "Not connected") { section = "Home Assistant" }
+        SettingsLink("Android calendars", if (model.androidEnabled.value && model.androidPermissionGranted.value) "Calendar access enabled" else "Calendar access needed") { section = "Android calendars" }
+        SettingsLink("Other accounts", "${model.davAccounts.value.size} CalDAV/iCloud · ${model.icsSubscriptions.value.size} subscriptions") { section = "Other accounts" }
+        SettingsLink("Offline & pending", "Offline ${if (model.offline.value) "on" else "off"} · ${model.haPending.value.size + model.davPending.value.size} pending changes") { section = "Offline & pending" }
+        SettingsLink("Add calendar", "Connect an existing source or create a local calendar") { setupOpen = true }
+    }
+    if (section == "Reminders") {
+        Text("Reminders are chosen on each event. Android controls notification permission and exact alarm access.")
+        SettingsLink("Notification settings", "Open Android notification controls for HAM") {
+            context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 31) SettingsLink("Alarms & reminders", "Review exact alarm access in Android") {
+            context.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                android.net.Uri.parse("package:${context.packageName}")))
+        }
+    }
+    if (section == "Appearance") {
+        SettingsLink("Default view", model.calendarPreferences.value.defaultView.label) { appearanceChoice = "Default view" }
+        SettingsLink("Week starts", model.weekStart.value.label) { appearanceChoice = "Week starts" }
+        Text("Times follow your locale: ${com.tinkercobble.ham.data.EventEntryTime.display(java.time.LocalTime.of(15, 30))}", style = MaterialTheme.typography.bodySmall)
+    }
+    appearanceChoice?.let { choiceTitle -> AlertDialog(onDismissRequest = { appearanceChoice = null },
+        title = { Text(choiceTitle) }, text = { Column {
+    if (choiceTitle == "Default view") {
     CalendarView.entries.forEach { choice ->
-        Row(Modifier.fillMaxWidth().clickable { model.setDefaultCalendarView(choice) },
+        Row(Modifier.fillMaxWidth().clickable { model.setDefaultCalendarView(choice); appearanceChoice = null },
             verticalAlignment = Alignment.CenterVertically) {
             RadioButton(selected = model.calendarPreferences.value.defaultView == choice,
-                onClick = { model.setDefaultCalendarView(choice) })
+                onClick = { model.setDefaultCalendarView(choice); appearanceChoice = null })
             Text(if (choice == CalendarView.MONTH) "Full month" else choice.label)
         }
     }
-    Text("HAM opens to this format. Tap Format on the calendar to switch views.",
-        style = MaterialTheme.typography.bodySmall)
-    Text("Start Week On", style = MaterialTheme.typography.titleMedium)
+    } else {
     WeekStart.entries.forEach { choice ->
-        Row(Modifier.fillMaxWidth().clickable { model.setWeekStart(choice) },
+        Row(Modifier.fillMaxWidth().clickable { model.setWeekStart(choice); appearanceChoice = null },
             verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected = model.weekStart.value == choice, onClick = { model.setWeekStart(choice) })
+            RadioButton(selected = model.weekStart.value == choice, onClick = { model.setWeekStart(choice); appearanceChoice = null })
             Text(choice.label)
         }
     }
-    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-    Text("Connection", style = MaterialTheme.typography.headlineMedium)
+    }
+        } }, confirmButton = { TextButton(onClick = { appearanceChoice = null }) { Text("Done") } }) }
+    if (section == "Offline & pending") {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Offline", modifier = Modifier.weight(1f))
@@ -2669,19 +2728,10 @@ private fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
         "Supported remote edits are saved securely on this device and sync after you turn Offline off. " +
         "Android account calendars may still sync through Android settings.",
         style = MaterialTheme.typography.bodySmall)
+    }
+    if (section == "Backup & settings sync") {
     OutlinedButton(onClick = { backupOpen = true }) { Text("Encrypted local content backup") }
     OutlinedButton(onClick = { syncOpen = true }) { Text("Calendar Settings Sync") }
-    if (model.connected.value) {
-        Text(if (BuildConfig.DEBUG && model.demoPreview.value)
-            "Demo preview — no Home Assistant connection" else "Connected to ${model.server.value}")
-        Button(onClick = model::refresh) { Text("Refresh") }
-        OutlinedButton(onClick = { privacyOpen = true }) { Text("Privacy & Connection") }
-        Text("Reconnect if Home Assistant asks you to sign in again. Your current connection stays active until sign-in succeeds.",
-            style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(onClick = { model.beginAuth(model.server.value) }, enabled = !model.loading.value) {
-            Text("Reconnect Home Assistant")
-        }
-    } else {
         Text("Moving from the previous HAM installation? Copy its calendar choices here before signing in. The previous app stays installed.",
             style = MaterialTheme.typography.bodySmall)
         OutlinedButton(onClick = {
@@ -2693,18 +2743,37 @@ private fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
                 error = "Could not copy settings. Keep the previous HAM app installed and try again after its migration update."
             }
         }) { Text("Copy settings from previous HAM") }
+    }
+    if (section == "Home Assistant") {
+    if (model.connected.value) {
+        Text(if (BuildConfig.DEBUG && model.demoPreview.value)
+            "Demo preview — no Home Assistant connection" else "Home Assistant configured: ${model.server.value}")
+        SettingsLink("Check connection", "Last successful check: ${model.lastConnection.value?.atZone(ZoneId.systemDefault())?.format(DateTimeFormatter.ofPattern("MMM d, h:mm a")) ?: "Not recorded"}") { model.refreshConnectionStatus() }
+        Button(onClick = model::refresh) { Text("Refresh calendars") }
+        SettingsLink("Review discovered calendars", "Show or hide the calendars from this connection") { manageOpen = true }
+        OutlinedButton(onClick = { privacyOpen = true }) { Text("Privacy & Connection") }
+        Text("Reconnect if Home Assistant asks you to sign in again. Your current connection stays active until sign-in succeeds.",
+            style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick = { model.beginAuth(model.server.value) }, enabled = !model.loading.value) {
+            Text("Reconnect Home Assistant")
+        }
+    } else {
         OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Home Assistant address") },
             placeholder = { Text("https://your-home-assistant.example") }, modifier = Modifier.fillMaxWidth())
         Text("Use HTTPS away from home.", style = MaterialTheme.typography.bodySmall)
         Button(onClick = {
             if (address.trim().startsWith("http://", ignoreCase = true)) showHttpWarning = true
             else model.beginAuth(address)
-        }, enabled = !model.loading.value) { Text("Connect HAM to Home Assistant") }
+        }, enabled = !model.loading.value && address.isNotBlank()) { Text("Connect HAM to Home Assistant") }
     }
-    Text("Android calendars", style = MaterialTheme.typography.titleMedium)
+    }
+    if (section == "Android calendars") {
+    SettingsLink("Phone account settings", "Manage which Google and other calendars synchronize to Android") {
+        context.startActivity(Intent(android.provider.Settings.ACTION_SYNC_SETTINGS))
+    }
     Text("Use calendars already synchronized to this device, including Google calendars. HAM reads events only from calendars you choose; editing needs separate permission and a writable calendar.",
         style = MaterialTheme.typography.bodySmall)
-    if (model.androidEnabled.value) {
+    if (model.androidEnabled.value && model.androidPermissionGranted.value) {
         OutlinedButton(onClick = model::disableAndroidCalendars) { Text("Disconnect Android calendars") }
         if (!model.androidWritePermissionGranted.value) {
             Text("To create events in writable device calendars, allow Android calendar editing. HAM checks each calendar's access level before writing.",
@@ -2724,7 +2793,7 @@ private fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
             }
         }
     } else OutlinedButton(onClick = {
-        if (model.androidPermissionGranted.value) { model.enableAndroidCalendars(); onConnected() }
+        if (model.androidPermissionGranted.value) { model.enableAndroidCalendars(); manageOpen = true }
         else androidCalendarPermission.launch(Manifest.permission.READ_CALENDAR)
     }) { Text("Connect Android calendars") }
     if (model.hasAgendaSource) {
@@ -2732,6 +2801,8 @@ private fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
             Modifier.padding(top = 12.dp))
     }
     OutlinedButton(onClick = { manageOpen = true }) { Text("Manage calendars and diagnostics") }
+    }
+    if (section == "Other accounts") {
     HorizontalDivider(Modifier.padding(vertical = 8.dp))
     Text("Other calendar accounts", style = MaterialTheme.typography.titleMedium)
     Text("Connect iCloud with an Apple app-specific password, or connect another HTTPS CalDAV server. Enter credentials only on this device.",
@@ -2757,6 +2828,8 @@ private fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
     }
     if (model.icsMessage.value.isNotBlank()) Text(model.icsMessage.value,
         style = MaterialTheme.typography.bodySmall)
+    }
+    if (section == "Offline & pending") {
     if (model.haPending.value.isNotEmpty()) {
         Text("Pending Home Assistant changes", style = MaterialTheme.typography.titleMedium)
         Text("Creations, edits and removals stay encrypted on this device. " +
@@ -2825,6 +2898,7 @@ private fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
             }
         }
     }
+    }
     model.davConflictReview.value?.let { review ->
         AlertDialog(onDismissRequest = model::dismissDavConflictReview,
             title = { Text("Review calendar title conflict") },
@@ -2883,22 +2957,15 @@ private fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
                 style = MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick = {
                 setupOpen = false
-                if (model.androidPermissionGranted.value) { model.enableAndroidCalendars(); onConnected() }
+                if (model.androidPermissionGranted.value) { model.enableAndroidCalendars(); manageOpen = true }
                 else androidCalendarPermission.launch(Manifest.permission.READ_CALENDAR)
             }) { Text("Android & Google calendars") }
             OutlinedButton(onClick = { setupOpen = false; davKind = DavKind.ICLOUD }) {
                 Text("iCloud Calendar") }
             OutlinedButton(onClick = { setupOpen = false; davKind = DavKind.CALDAV }) {
                 Text("CalDAV server") }
-            OutlinedTextField(address, { address = it }, label = { Text("Home Assistant address") },
-                placeholder = { Text("https://your-home-assistant.example") }, modifier = Modifier.fillMaxWidth())
-            OutlinedButton(onClick = {
-                setupOpen = false
-                if (model.connected.value) model.beginAuth(model.server.value)
-                else if (address.trim().startsWith("http://", ignoreCase = true)) showHttpWarning = true
-                else model.beginAuth(address)
-            }, enabled = model.connected.value || address.isNotBlank()) {
-                Text(if (model.connected.value) "Reconnect Home Assistant" else "Connect Home Assistant")
+            OutlinedButton(onClick = { setupOpen = false; section = "Home Assistant" }) {
+                Text("Home Assistant")
             }
             OutlinedButton(onClick = { setupOpen = false; icsConnectOpen = true }) {
                 Text("ICS subscription (read-only)") }
@@ -2910,7 +2977,7 @@ private fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
                 setupOpen = false
                 if (model.androidEnabled.value && model.androidWritePermissionGranted.value)
                     model.createLocalCalendar()
-                else error = "Connect Android calendars and allow editing below, then choose Create or find HAM local calendar."
+                else { section = "Android calendars"; error = "Allow calendar access and editing here, then create the local calendar." }
             }) { Text("Create HAM local calendar") }
             if (model.calendars.value.isNotEmpty()) OutlinedButton(onClick = {
                 setupOpen = false; manageOpen = true
@@ -3019,8 +3086,9 @@ private fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
         text = { Text("HTTP traffic is not protected by HTTPS. Continue only if you trust this local network.") },
         confirmButton = { Button(onClick = { showHttpWarning = false; model.beginAuth(address) }) { Text("Continue") } },
         dismissButton = { TextButton(onClick = { showHttpWarning = false }) { Text("Cancel") } })
-    if (!model.connected.value) TextButton(onClick = { privacyOpen = true }) { Text("Privacy & Connection") }
-    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+    if (section == "Updates") {
+    if (model.offline.value) SettingsLink("Updates paused while Offline is on", "Open Offline settings") { section = "Offline & pending" }
+    Text("Installed: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
     Text("Updates", style = MaterialTheme.typography.titleMedium)
     if (android.os.Build.VERSION.SDK_INT >= 31) {
         Row(verticalAlignment = Alignment.CenterVertically,
@@ -3049,6 +3117,7 @@ private fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
         }
     }, enabled = !checkingUpdate && !model.offline.value) { Text(if (checkingUpdate) "Checking…" else "Check for updates") }
     if (updateMessage.isNotBlank()) Text(updateMessage)
+    }
     }
 }
 
@@ -3113,11 +3182,16 @@ private fun IcsConnectDialog(model: HamViewModel, onClose: () -> Unit) {
 
 @Composable
 private fun ManageCalendarsPage(model: HamViewModel, onBack: () -> Unit,
-    onAddCalendar: () -> Unit, focusId: String? = null) {
+    onAddCalendar: () -> Unit, focusId: String? = null,
+    onFindCalendar: () -> Unit = onAddCalendar) {
     var query by remember(focusId) { mutableStateOf(focusId.orEmpty()) }
     var providerFilter by remember { mutableStateOf<com.tinkercobble.ham.data.CalendarProviderKind?>(null) }
     var visibilityFilter by remember { mutableStateOf("All") }
     var colorTarget by remember { mutableStateOf<CalendarSource?>(null) }
+    var advancedOpen by remember { mutableStateOf(false) }
+    var groupsOpen by remember { mutableStateOf(false) }
+    var filtersOpen by remember { mutableStateOf(false) }
+    var overlapsOpen by remember { mutableStateOf(false) }
     var diagnosticsOpen by remember { mutableStateOf(false) }
     BackHandler(diagnosticsOpen) { diagnosticsOpen = false }
     if (diagnosticsOpen) {
@@ -3136,10 +3210,11 @@ private fun ManageCalendarsPage(model: HamViewModel, onBack: () -> Unit,
         Button(onClick = onAddCalendar) { Text("+ Add Calendar") }
         Text("Visibility, colors, favorites, and your Quick Add default are saved on this device.",
             style = MaterialTheme.typography.bodySmall)
-        if (model.calendars.value.isEmpty()) Text("No calendars discovered. Connect a source in Settings to review its calendars here.",
-            style = MaterialTheme.typography.bodySmall)
+        SettingsLink("Missing a calendar?", "Find hidden calendars or connect its source", onFindCalendar)
+        if (model.calendars.value.isEmpty()) SettingsLink("No calendars discovered", "Add a calendar source", onAddCalendar)
         OutlinedButton(onClick = { diagnosticsOpen = true }) { Text("Calendar Connection Diagnostics") }
-        SavedGroupsSection(model)
+        SettingsLink("Calendar group", model.activeSavedGroup?.name ?: "All calendars") { groupsOpen = !groupsOpen }
+        if (groupsOpen) SavedGroupsSection(model)
         if (model.androidIdentityReviewNeeded.value) {
             Text("An Android calendar changed or could not be identified. HAM cleared its saved choices to avoid showing or writing to a different calendar. Review your selections and Quick Add default. Your calendar events were not changed.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
@@ -3149,6 +3224,9 @@ private fun ManageCalendarsPage(model: HamViewModel, onBack: () -> Unit,
         }
         Text(com.tinkercobble.ham.data.CalendarSourceOverview.counts(model.calendars.value).label(),
             style = MaterialTheme.typography.bodySmall)
+        if (possibleLogicalOverlaps.isNotEmpty() || possibleOverlaps.isNotEmpty())
+            SettingsLink("Possible overlapping calendars", "Review before hiding any copies") { overlapsOpen = !overlapsOpen }
+        if (overlapsOpen) {
         if (possibleLogicalOverlaps.isNotEmpty()) Text(
             "${possibleLogicalOverlaps.size} collection-metadata match group(s) need review. " +
                 "HAM has not merged or hidden these calendars.",
@@ -3165,8 +3243,11 @@ private fun ManageCalendarsPage(model: HamViewModel, onBack: () -> Unit,
             if (possibleOverlaps.size > 5) Text("Search the remaining names below to review their sources.",
                 style = MaterialTheme.typography.bodySmall)
         }
-        OutlinedTextField(query, { query = it }, label = { Text("Search name, source, or entity ID") },
+        }
+        OutlinedTextField(query, { query = it }, label = { Text("Find a calendar") },
             modifier = Modifier.fillMaxWidth())
+        SettingsLink("Filter calendars", providerFilter?.name ?: "All sources") { filtersOpen = !filtersOpen }
+        if (filtersOpen) {
         Text("Filter by provider", style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = { providerFilter = null }) { Text("All") }
@@ -3177,6 +3258,7 @@ private fun ManageCalendarsPage(model: HamViewModel, onBack: () -> Unit,
             TextButton(onClick = { providerFilter = com.tinkercobble.ham.data.CalendarProviderKind.CALDAV }) { Text("CalDAV") }
             TextButton(onClick = { providerFilter = com.tinkercobble.ham.data.CalendarProviderKind.ICS }) { Text("ICS") }
         }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf("All", "Favorites", "Shown", "Hidden").forEach { filter ->
                 TextButton(onClick = { visibilityFilter = filter }) {
@@ -3184,6 +3266,8 @@ private fun ManageCalendarsPage(model: HamViewModel, onBack: () -> Unit,
                 }
             }
         }
+        SettingsLink("Calendar options", "Default, ordering and bulk visibility") { advancedOpen = !advancedOpen }
+        if (advancedOpen) {
         if (prefs.defaultId != null) {
             val chosen = model.calendars.value.singleOrNull { it.id == prefs.defaultId }
             Text("Quick Add default: ${chosen?.name ?: "Unavailable on this device"}" +
@@ -3199,6 +3283,7 @@ private fun ManageCalendarsPage(model: HamViewModel, onBack: () -> Unit,
         if (prefs.defaultId != null) TextButton(onClick = {
             model.setCalendarPreferences(prefs.copy(defaultId = null))
         }) { Text("Clear Quick Add default") }
+        }
         } }
         val matches = CalendarSelection.search(model.calendars.value, query)
             .filter { providerFilter == null || it.provider == providerFilter }
@@ -3212,10 +3297,9 @@ private fun ManageCalendarsPage(model: HamViewModel, onBack: () -> Unit,
                 prefs.order[it.id] ?: Int.MAX_VALUE
             }
                 .thenBy { it.name.lowercase() }.thenBy { it.id })
-        val sections = listOf("My Calendars", "Other Calendars", "Home Assistant", "Hidden Calendars")
+        val sections = listOf("Shown", "Hidden")
         sections.forEach { section ->
-            val members = matches.filter { source -> CalendarSelection.managementSection(
-                source, prefs, model.isCalendarVisible(source)) == section }
+            val members = matches.filter { source -> (if (model.isCalendarVisible(source)) "Shown" else "Hidden") == section }
             if (members.isNotEmpty()) {
                 item(key = "management-$section") {
                     Text(section, style = MaterialTheme.typography.titleMedium,
@@ -3224,28 +3308,30 @@ private fun ManageCalendarsPage(model: HamViewModel, onBack: () -> Unit,
                 items(members, key = { it.id }) { source ->
                 var detailsOpen by remember(source.id) { mutableStateOf(false) }
                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = model.isCalendarVisible(source), onCheckedChange = { visible ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable {
+                        model.setCalendarVisible(source, !model.isCalendarVisible(source))
+                    }, verticalAlignment = Alignment.CenterVertically) {
+                        Text(source.name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        Switch(checked = model.isCalendarVisible(source), onCheckedChange = { visible ->
                             model.setCalendarVisible(source, visible)
                         })
-                        Text(source.name, fontWeight = FontWeight.SemiBold)
                     }
                     Text("${source.provider.name.replace('_', ' ')} · ${source.source}",
                         style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { detailsOpen = !detailsOpen }) {
+                        Text(if (detailsOpen) "Hide source details" else "Options & source details")
+                    }
+                    if (detailsOpen) {
                     Text("Create: ${if (source.canCreate) "Reported" else "Not reported"} · " +
                         "Edit: ${if (source.canUpdate) "Reported" else "Not reported"} · " +
                         "Delete: ${if (source.canDelete) "Reported" else "Not reported"}",
                         style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { detailsOpen = !detailsOpen }) {
-                        Text(if (detailsOpen) "Hide source details" else "Source details")
-                    }
-                    if (detailsOpen) {
+
                         Text("Provider ID: ${source.id}", style = MaterialTheme.typography.bodySmall)
                         Text("Permissions come from provider metadata and current device access. " +
                             "An individual operation may still be refused; these permissions have not been " +
                             "independently tested for this calendar.",
                             style = MaterialTheme.typography.bodySmall)
-                    }
                     Text("Color: ${prefs.colors[source.id] ?: source.haColor ?: "No color supplied by source"}",
                         style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -3273,12 +3359,13 @@ private fun ManageCalendarsPage(model: HamViewModel, onBack: () -> Unit,
                         model.setCalendarPreferences(prefs.copy(defaultId =
                             if (prefs.defaultId == source.id) null else source.id))
                     }) { Text(if (prefs.defaultId == source.id) "✓ Quick Add default (clear)" else "Set Quick Add default") }
+                    }
                 }
                 HorizontalDivider()
                 }
             }
         }
-        if (matches.isEmpty()) item { Text("No matching calendars.") }
+        if (matches.isEmpty()) item { SettingsLink("No matching calendars", "Find or add the missing calendar", onFindCalendar) }
     }
     colorTarget?.let { source ->
         val choices = listOf("#007F86", "#B7602A", "#385EA7", "#7753A5", "#3D7E4B", "#B64052")
