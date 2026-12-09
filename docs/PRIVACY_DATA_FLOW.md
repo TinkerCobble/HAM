@@ -1,3 +1,7 @@
+## Version 0.3.60 / code176
+
+Startup uses the existing encrypted calendar cache and current provider permissions. Flyer OCR runs on-device and saves selected event fields only after review. The source image stays local during flyer import. Address checks remain user-triggered through the Android geocoder and respect Offline mode.
+
 # HAM data flow in the canonical source
 
 

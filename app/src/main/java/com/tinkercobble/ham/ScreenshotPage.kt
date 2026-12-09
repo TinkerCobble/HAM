@@ -21,14 +21,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -37,10 +38,10 @@ import com.tinkercobble.ham.data.ScreenshotExtraction
 import com.tinkercobble.ham.data.ScreenshotOcr
 import com.tinkercobble.ham.data.ScreenshotDraft
 import com.tinkercobble.ham.data.ScreenshotDraftStore
-import com.tinkercobble.ham.data.VenueCandidate
 import com.tinkercobble.ham.data.EventEntryTime
-import com.tinkercobble.ham.data.AddressVerification
+import com.tinkercobble.ham.data.EventImageAttachment
 import com.tinkercobble.ham.ui.HamViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CompletableDeferred
 import com.tinkercobble.ham.data.CalendarProviderKind
@@ -49,7 +50,14 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 @Composable
-internal fun ScreenshotPage(model: HamViewModel, uri: Uri?, onCancel: () -> Unit, onSaved: () -> Unit, onSettings: () -> Unit) {
+internal fun ScreenshotPage(model: HamViewModel, uri: Uri?, onCancel: () -> Unit,
+    onSaved: () -> Unit, onSettings: () -> Unit, onResumeDraft: () -> Unit) {
+    key(uri) { ScreenshotReview(model, uri, onCancel, onSaved, onSettings, onResumeDraft) }
+}
+
+@Composable
+private fun ScreenshotReview(model: HamViewModel, uri: Uri?, onCancel: () -> Unit,
+    onSaved: () -> Unit, onSettings: () -> Unit, onResumeDraft: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val client = remember(model.server.value) { HomeAssistantClient(context) }
@@ -71,36 +79,38 @@ internal fun ScreenshotPage(model: HamViewModel, uri: Uri?, onCancel: () -> Unit
     var venue by remember(uri) { mutableStateOf("") }
     var address by remember(uri) { mutableStateOf("") }
     var locationOpen by remember(uri) { mutableStateOf(false) }
-    var addressVerified by remember(uri) { mutableStateOf(false) }
-    val lookupPrefs = remember(context) { context.getSharedPreferences("ham-address-lookup", 0) }
-    var lookupOptIn by remember { mutableStateOf(lookupPrefs.getBoolean("enabled", false)) }
-    var lookupRequest by remember { mutableStateOf("") }
     var description by remember(uri) { mutableStateOf("") }
     var originalText by remember(uri) { mutableStateOf("") }
     var descriptionOpen by remember(uri) { mutableStateOf(false) }
     var warnings by remember(uri) { mutableStateOf<List<String>>(emptyList()) }
-    var candidates by remember { mutableStateOf<List<VenueCandidate>>(emptyList()) }
     var calendarId by remember(uri) { mutableStateOf<String?>(null) }
     var chooser by remember { mutableStateOf(false) }
     var attachmentId by remember(uri) { mutableStateOf<String?>(null) }
     var writeAttempted by remember(uri) { mutableStateOf(false) }
     var keepImage by remember(uri) { mutableStateOf(false) }
     var reviewRetry by remember { mutableStateOf(false) }
+    var previousDraft by remember { mutableStateOf<ScreenshotDraft?>(null) }
+    var confirmReplacement by remember { mutableStateOf(false) }
+    val previousNeedsReview = previousDraft?.let {
+        it.writeAttempted || it.attachmentId != null || it.savedDates.isNotEmpty()
+    } == true
     val selectedCalendar = model.selectedWritable(calendarId)
 
-    LaunchedEffect(lookupRequest, lookupOptIn, model.offline.value) {
-        val query = lookupRequest
-        if (query.isBlank() || !lookupOptIn || model.offline.value ||
-            !AddressVerification.complete(query)) return@LaunchedEffect
-        try {
-            val matches = AddressVerification.lookup(context, query)
-            if (lookupOptIn && address == query) candidates = matches
-        } catch (_: Exception) {
-            if (address == query) candidates = emptyList()
-        }
-    }
-
     LaunchedEffect(uri) {
+        if (uri != null) {
+            working = true
+            try {
+                image = ScreenshotOcr.copy(context, uri)
+                previousDraft = draftStore.load()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message ?: "Could not open image"
+            } finally {
+                working = false
+            }
+            return@LaunchedEffect
+        }
         val draft = draftStore.load()
         if (draft != null) {
             image = draftStore.image(draft)
@@ -115,14 +125,15 @@ internal fun ScreenshotPage(model: HamViewModel, uri: Uri?, onCancel: () -> Unit
             savedDates = draft.savedDates
             suggestedEnd = draft.suggestedEnd
             ocrDone = true
-            if (uri != null) error = "Your unsent draft was restored. Cancel it before importing a different image."
-            return@LaunchedEffect
+        } else {
+            error = "No image draft to resume"
         }
-        if (uri == null) { error = "No image draft to resume"; return@LaunchedEffect }
-        working = true
-        try { image = ScreenshotOcr.copy(context, uri) }
-        catch (e: Exception) { error = e.message ?: "Could not open image" }
-        finally { working = false }
+    }
+
+    image?.let { file ->
+        DisposableEffect(file) {
+            onDispose { if (draftStore.load()?.filename != file.name) file.delete() }
+        }
     }
 
     LaunchedEffect(image, ocrDone, title, date, start, end, allDay, venue, address, description, originalText, calendarId, attachmentId, writeAttempted, dateChoices, savedDates, keepImage) {
@@ -139,6 +150,47 @@ internal fun ScreenshotPage(model: HamViewModel, uri: Uri?, onCancel: () -> Unit
         draftStore.save(ScreenshotDraft(file.name, title, date, start, end, allDay,
             venue, address, description, calendarId, attachmentId, attempted,
             dateChoices.map(LocalDate::toString), savedDates, suggestedEnd, originalText, keepImage), durable = true)
+    }
+
+    fun readImage(replace: ScreenshotDraft?) {
+        val file = image ?: return
+        working = true
+        error = ""
+        scope.launch {
+            try {
+                val suggestion = ScreenshotExtraction.parse(ScreenshotOcr.read(context, file))
+                val currentDraft = draftStore.load()
+                if (currentDraft != replace) {
+                    previousDraft = currentDraft
+                    error = "The saved draft changed. Review it before continuing."
+                    return@launch
+                }
+                title = suggestion.title
+                dateChoices = suggestion.dates.sortedWith(
+                    compareBy<LocalDate> { it.isBefore(LocalDate.now()) }.thenBy { it })
+                date = dateChoices.firstOrNull()?.toString().orEmpty()
+                start = suggestion.start?.toString().orEmpty()
+                suggestedEnd = suggestion.start != null && suggestion.end == null
+                end = (suggestion.end ?: suggestion.start?.let { EventEntryTime.suggestedEnd(it, defaultMinutes) })?.toString().orEmpty()
+                allDay = false
+                venue = suggestion.venue
+                address = suggestion.address
+                locationOpen = venue.isNotBlank() || address.isNotBlank()
+                description = ""
+                originalText = suggestion.description
+                warnings = suggestion.warnings
+                persist(false)
+                replace?.let { draftStore.image(it)?.delete() }
+                previousDraft = null
+                ocrDone = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message ?: "Could not read image"
+            } finally {
+                working = false
+            }
+        }
     }
 
     fun save() {
@@ -180,8 +232,7 @@ internal fun ScreenshotPage(model: HamViewModel, uri: Uri?, onCancel: () -> Unit
                         "Stored image read-back differs from the selected image"
                     }
                 }
-                val details = description.trim() + if (keepImage && attachmentId != null)
-                    "\n\nHAM image: ham-attachment://$attachmentId\nOpen in HAM on a connected device." else ""
+                val details = EventImageAttachment(description.trim(), attachmentId.takeIf { keepImage }).withNotes()
                 val location = ScreenshotExtraction.eventLocation(venue, address)
                 persist(true)
                 writeAttempted = true
@@ -216,6 +267,10 @@ internal fun ScreenshotPage(model: HamViewModel, uri: Uri?, onCancel: () -> Unit
     }
 
     fun cancel() {
+        if (!ocrDone) {
+            onCancel()
+            return
+        }
         if (model.offline.value && !writeAttempted && attachmentId != null) {
             error = "Turn off Offline to remove the uploaded screenshot"
             return
@@ -246,29 +301,13 @@ internal fun ScreenshotPage(model: HamViewModel, uri: Uri?, onCancel: () -> Unit
         if (!ocrDone) {
             Text("Review the image, then read its text on this phone. The image is not sent to an AI service.")
             Button(onClick = {
-                val file = image ?: return@Button
-                working = true
-                scope.launch {
-                    try {
-                        val suggestion = ScreenshotExtraction.parse(ScreenshotOcr.read(context, file))
-                        title = suggestion.title
-                        dateChoices = suggestion.dates.sortedWith(compareBy<LocalDate> { it.isBefore(LocalDate.now()) }.thenBy { it })
-                        date = dateChoices.firstOrNull()?.toString().orEmpty()
-                        start = suggestion.start?.toString().orEmpty()
-                        suggestedEnd = suggestion.start != null && suggestion.end == null
-                        end = (suggestion.end ?: suggestion.start?.let { EventEntryTime.suggestedEnd(it, defaultMinutes) })?.toString().orEmpty()
-                        allDay = false
-                        venue = suggestion.venue
-                        address = suggestion.address
-                        locationOpen = venue.isNotBlank() || address.isNotBlank()
-                        description = suggestion.description
-                        originalText = suggestion.description
-                        warnings = suggestion.warnings
-                        ocrDone = true
-                    } catch (e: Exception) { error = e.message ?: "Could not read image" }
-                    finally { working = false }
-                }
-            }, enabled = image != null && !working) { Text("Read image") }
+                if (previousDraft == null) readImage(null) else confirmReplacement = true
+            }, enabled = image != null && !working && !previousNeedsReview) { Text("Read image") }
+            if (previousDraft != null) {
+                if (previousNeedsReview) Text("Review the previous import before starting a new event.")
+                TextButton(onClick = onResumeDraft, enabled = !working) { Text("Resume previous draft") }
+            }
+            OutlinedButton(onClick = ::cancel, enabled = !working) { Text("Cancel") }
         } else {
             ScreenshotExtraction.reviewWarnings(warnings, date, start, allDay).forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             OutlinedTextField(title, { title = it }, label = { Text("Event title") }, modifier = Modifier.fillMaxWidth())
@@ -313,46 +352,33 @@ internal fun ScreenshotPage(model: HamViewModel, uri: Uri?, onCancel: () -> Unit
                 }) { Text("Default duration for new events: $defaultMinutes min · Change") }
             }
             TextButton(onClick = { locationOpen = !locationOpen }) {
-                Text(if (locationOpen) "Hide location" else "Add location (optional)")
+                Text(if (locationOpen) "Hide location" else if (address.isBlank() && venue.isBlank()) "Add location" else "Edit location")
             }
             if (locationOpen) {
-            OutlinedTextField(venue, { venue = it; addressVerified = false }, label = { Text("Venue (optional)") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(address, { address = it; addressVerified = false; candidates = emptyList() },
-                label = { Text(if (addressVerified) "Verified address" else "Street address (optional)") },
-                modifier = Modifier.fillMaxWidth().onFocusChanged { focus ->
-                    if (!focus.isFocused && lookupOptIn && !model.offline.value &&
-                        AddressVerification.complete(address))
-                        lookupRequest = address
-                })
-            Row {
-                Switch(checked = lookupOptIn, onCheckedChange = {
-                    lookupOptIn = it
-                    lookupPrefs.edit().putBoolean("enabled", it).apply()
-                    if (it && !model.offline.value && AddressVerification.complete(address)) lookupRequest = address
-                    if (!it) candidates = emptyList()
-                })
-                Text("Verify completed addresses using Android's location service (may send the address to its provider)",
-                    style = MaterialTheme.typography.bodySmall)
-            }
-            if (addressVerified) Text("Address match chosen", style = MaterialTheme.typography.bodySmall)
-            candidates.forEach { match ->
-                TextButton(onClick = { address = match.address; addressVerified = true; candidates = emptyList() }) {
-                    Text(match.address)
-                }
-            }
-            if (address.isNotBlank()) TextButton(onClick = {
-                val query = Uri.encode(address)
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$query")))
-            }) { Text("Maps") }
+                OutlinedTextField(venue, { venue = it }, label = { Text("Venue (optional)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(address, { address = it }, label = { Text("Street address (optional)") },
+                    modifier = Modifier.fillMaxWidth())
+                AddressCheck(address, model.offline.value, onMatch = { address = it })
+                if (address.isNotBlank()) TextButton(onClick = {
+                    val query = Uri.encode(address)
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$query"))) }
+                        .onFailure { error = "No map app is available." }
+                }) { Text("Maps") }
             }
             TextButton(onClick = { descriptionOpen = !descriptionOpen }) {
-                Text(if (descriptionOpen) "Hide description and original text" else "Edit description and original text")
+                Text(if (descriptionOpen) "Hide notes" else "Add or edit notes")
             }
-            if (descriptionOpen) OutlinedTextField(description, { description = it },
-                label = { Text("Description and original extracted text") },
-                modifier = Modifier.fillMaxWidth(), minLines = 4)
-            if (descriptionOpen && originalText.isNotBlank()) Text("Original image text (kept on this device for review):\n$originalText",
-                style = MaterialTheme.typography.bodySmall)
+            if (descriptionOpen) {
+                OutlinedTextField(description, { description = it },
+                    label = { Text("Event notes (optional)") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                if (originalText.isNotBlank()) {
+                    Text("Text read from the image", style = MaterialTheme.typography.labelMedium)
+                    Text(originalText, style = MaterialTheme.typography.bodySmall)
+                    if (description.isBlank()) TextButton(onClick = { description = originalText }) {
+                        Text("Use extracted text as notes")
+                    }
+                }
+            }
             Row {
                 Switch(checked = keepImage, onCheckedChange = { keepImage = it }, enabled = !working && !writeAttempted && attachmentId == null)
                 Text("Keep original image in Home Assistant (optional)")
@@ -379,6 +405,14 @@ internal fun ScreenshotPage(model: HamViewModel, uri: Uri?, onCancel: () -> Unit
         }
         if (working) Text("Working…")
     }
+    if (confirmReplacement) AlertDialog(onDismissRequest = { confirmReplacement = false },
+        title = { Text("Replace the previous draft?") },
+        text = { Text("HAM will replace the unfinished draft after it reads your new image.") },
+        confirmButton = { TextButton(onClick = {
+            confirmReplacement = false
+            readImage(previousDraft)
+        }) { Text("Read new image") } },
+        dismissButton = { TextButton(onClick = { confirmReplacement = false }) { Text("Keep previous draft") } })
     if (chooser) CalendarPicker(model, onDismiss = { chooser = false }) { calendarId = it; chooser = false }
     if (reviewRetry) AlertDialog(onDismissRequest = { reviewRetry = false },
         title = { Text("Review before retrying") },

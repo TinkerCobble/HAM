@@ -277,7 +277,9 @@ object DavConnection {
                 .flatMap { it.direct("urn:ietf:params:xml:ns:caldav", "calendar-data").asSequence() }
                 .map { it.textContent }.firstOrNull()
             if (data == null) { unreadable++; missingData++; continue }
-            val ics = data.toByteArray(Charsets.UTF_8)
+            // XML normalizes literal CRLF to LF. Restore iCalendar line endings
+            // so folded content lines can be unfolded by the calendar parser.
+            val ics = data.replace("\r\n", "\n").replace("\n", "\r\n").toByteArray(Charsets.UTF_8)
             val item = try { IcsEventParser.parse(ics, source, range) }
                 catch (_: Exception) { unreadable++; unparseableData++; continue }
             received += item.events.filter { event -> event.occursIn(range) }.map { event ->

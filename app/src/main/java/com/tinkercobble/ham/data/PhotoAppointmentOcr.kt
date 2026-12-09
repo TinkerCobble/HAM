@@ -10,7 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Reads a scoped image URI in memory. The selected medical photo is never copied or uploaded. */
+/** Reads a scoped image URI in memory for on-device recognition. */
 object PhotoAppointmentOcr {
     private const val MAX_BYTES = 10 * 1024 * 1024
     private fun bitmap(context: Context, uri: Uri, angle: Float, cropPercent: Int): Bitmap {
@@ -49,6 +49,64 @@ object PhotoAppointmentOcr {
         withContext(Dispatchers.IO) { bitmap(context, uri, angle, cropPercent) }
 
     suspend fun read(context: Context, uri: Uri, angle: Float, cropPercent: Int): String =
+        recognize(context, uri, angle, cropPercent) { it.getUTF8Text().orEmpty() }
+
+    internal suspend fun flyerWords(context: Context, uri: Uri, angle: Float, cropPercent: Int): List<FlyerWord> =
+        recognize(context, uri, angle, cropPercent, prepare = ::flyerContrast) { tess ->
+            tess.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT)
+            tess.getUTF8Text()
+            val words = mutableListOf<FlyerWord>()
+            val iterator = tess.resultIterator
+            if (iterator != null) try {
+                val level = TessBaseAPI.PageIteratorLevel.RIL_WORD
+                iterator.begin()
+                do {
+                    val text = iterator.getUTF8Text(level)?.trim().orEmpty()
+                    if (text.isNotBlank()) {
+                        val box = iterator.getBoundingRect(level)
+                        words += FlyerWord(text, box.left, box.top, box.right, box.bottom)
+                    }
+                } while (iterator.next(level))
+            } finally {
+                iterator.delete()
+            }
+            // Numbers printed below a month label are often treated as decoration by page OCR.
+            tess.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_LINE)
+            tess.setVariable(TessBaseAPI.VAR_CHAR_WHITELIST, "0123456789")
+            for (month in FlyerEvents.stackedMonths(words)) {
+                val width = month.right - month.left
+                val top = month.bottom + 1
+                val height = month.height * 5 / 2
+                // Keep the rectangle within the image and the found text area.
+                val bottom = (top + height).coerceAtMost(words.maxOf { it.bottom })
+                if (width <= 0 || bottom <= top) continue
+                tess.setRectangle(month.left, top, width, bottom - top)
+                val day = tess.getUTF8Text()?.trim().orEmpty()
+                val dayNumber = day.toIntOrNull() ?: continue
+                if (dayNumber !in 1..31) continue
+                words.removeAll { it.top >= top && it.centerY < bottom && it.left >= month.left &&
+                    it.right <= month.right && it.text.toIntOrNull() != null }
+                words += FlyerWord(day, month.left, top, month.right, bottom)
+            }
+            words
+        }
+
+    private fun flyerContrast(image: Bitmap): Bitmap {
+        val width = image.width
+        val height = image.height
+        val pixels = IntArray(width * height)
+        image.getPixels(pixels, 0, width, 0, 0, width, height)
+        for (index in pixels.indices) {
+            val rgb = pixels[index]
+            val darkestChannel = minOf((rgb shr 16) and 255, (rgb shr 8) and 255, rgb and 255)
+            pixels[index] = if (darkestChannel < 155) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+        }
+        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+    }
+
+    private suspend fun <T> recognize(context: Context, uri: Uri, angle: Float, cropPercent: Int,
+        prepare: (Bitmap) -> Bitmap = { it },
+        extract: (TessBaseAPI) -> T): T =
         withContext(Dispatchers.IO) {
             val image = bitmap(context, uri, angle, cropPercent)
             val base = File(context.filesDir, "ocr")
@@ -60,8 +118,13 @@ object PhotoAppointmentOcr {
             val tess = TessBaseAPI()
             try {
                 check(tess.init(base.absolutePath, "eng")) { "OCR could not start" }
-                tess.setImage(image)
-                tess.getUTF8Text().orEmpty()
+                val input = prepare(image)
+                try {
+                    tess.setImage(input)
+                    extract(tess)
+                } finally {
+                    if (input !== image) input.recycle()
+                }
             } finally {
                 tess.recycle()
                 image.recycle()
