@@ -1,3 +1,7 @@
+## Version 0.3.60 / code176
+
+Audited release source includes saved-calendar startup, flyer review and CalDAV read improvements. Existing consent, provider write and protected-storage behavior apply. See the status and pinned artifacts for release read-back.
+
 ## Version 0.3.52 / code168
 
 Compact Settings with full-row clickable summaries, source-specific setup and missing-calendar recovery. Calendar visibility and advanced options are separated. Existing provider identities, data and authorization safeguards remain intact. 200 unit tests, release/lint, four navigation tests on Android 9 and Android 16, and signed device UI acceptance passed. Pixel installation remains unverified.

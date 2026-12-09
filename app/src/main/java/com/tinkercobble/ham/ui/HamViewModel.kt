@@ -53,6 +53,7 @@ import com.tinkercobble.ham.data.SavedGroupSelection
 import com.tinkercobble.ham.data.SavedGroupSyncProjection
 import com.tinkercobble.ham.data.SavedGroupState
 import com.tinkercobble.ham.data.CalendarPosition
+import com.tinkercobble.ham.data.MonthAgenda
 import com.tinkercobble.ham.data.AgendaCache
 import com.tinkercobble.ham.HamAgendaWidget
 import com.tinkercobble.ham.data.CachedAgenda
@@ -1019,7 +1020,9 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
     var actualToday = androidx.compose.runtime.mutableStateOf(LocalDate.now())
     var dayBrowsing = androidx.compose.runtime.mutableStateOf(initialPosition.selected != LocalDate.now())
     var calendarAnchor = androidx.compose.runtime.mutableStateOf(initialPosition.anchor)
-    var monthSelectedDate = androidx.compose.runtime.mutableStateOf(initialPosition.monthDay)
+    private val monthDayOverride = androidx.compose.runtime.mutableStateOf<LocalDate?>(null)
+    val monthSelectedDate: LocalDate
+        get() = MonthAgenda.startDay(calendarAnchor.value, actualToday.value, monthDayOverride.value)
     var calendarView = androidx.compose.runtime.mutableStateOf(calendarStore.load(preferenceScope()).defaultView)
     var activeAgenda = androidx.compose.runtime.mutableStateOf("Calendar")
     var navigationDirection = androidx.compose.runtime.mutableIntStateOf(0)
@@ -1029,6 +1032,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
     var loadedRange = androidx.compose.runtime.mutableStateOf<DateRange?>(null)
     private var refreshJob: Job? = null
     private var initialCacheRestored = false
+    private var refreshRequestedWhileRestoring = false
     private val refreshMutex = Mutex()
     private val refreshGeneration = RefreshGeneration()
     var calendarPreferences = androidx.compose.runtime.mutableStateOf(calendarStore.load(preferenceScope()))
@@ -1083,14 +1087,14 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
                 androidEnabled.value && androidPermissionGranted.value)
         }
     }
-    /** A bounded, fresh duplicate read across every connected calendar, including hidden sources. */
-    suspend fun scanPhotoAppointments(dates: List<LocalDate>): PhotoCalendarScan {
+    /** A bounded duplicate read for the selected destination, or all sources for appointment reconciliation. */
+    suspend fun scanPhotoAppointments(dates: List<LocalDate>, calendarId: String? = null): PhotoCalendarScan {
         require(dates.isNotEmpty() && dates.size <= 100) { "Review the detected dates first" }
         val range = DateRange(dates.min().minusDays(1), dates.max().plusDays(2))
         require(java.time.temporal.ChronoUnit.DAYS.between(range.start, range.endExclusive) <= 370) {
             "Import a smaller date range at one time"
         }
-        val sources = calendars.value.toList()
+        val sources = calendars.value.filter { calendarId == null || it.id == calendarId }
         val found = mutableListOf<AgendaEvent>()
         val unchecked = mutableSetOf<String>()
         if (sources.isEmpty()) unchecked += "No connected calendars"
@@ -1112,8 +1116,10 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
             catch (_: Exception) { unchecked += ha.map { it.name } }
         }
         val dav = sources.filter { it.provider == CalendarProviderKind.CALDAV }
-        if (offline.value) unchecked += dav.map { it.name }
-        else for (account in withContext(Dispatchers.IO) { davStore.accounts() }) {
+        val accounts = if (dav.isNotEmpty() && !offline.value) withContext(Dispatchers.IO) { davStore.accounts() }
+            else emptyList()
+        unchecked += dav.filter { source -> accounts.none { source.id.startsWith("dav:${it.id}:") } }.map { it.name }
+        for (account in accounts) {
             val matching = dav.filter { it.id.startsWith("dav:${account.id}:") }
             if (matching.isEmpty()) continue
             try {
@@ -1135,7 +1141,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
         }
         val ics = sources.filter { it.provider == CalendarProviderKind.ICS }
         if (offline.value) unchecked += ics.map { it.name }
-        else for (subscription in withContext(Dispatchers.IO) { icsStore.all() }) {
+        else if (ics.isNotEmpty()) for (subscription in withContext(Dispatchers.IO) { icsStore.all() }) {
             val source = IcsConnection.source(subscription)
             if (ics.none { it.id == source.id }) continue
             try {
@@ -1145,21 +1151,23 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { unchecked += source.name }
         }
-        val cached = events.value.filter { it.occursIn(range) }
+        val cached = events.value.filter { (calendarId == null || it.calendarId == calendarId) && it.occursIn(range) }
         if (offline.value) found += cached
-        val pendingHaEvents = haPending.value.filter { it.operation == HaOperation.CREATE }.map { pending ->
+        val pendingHaEvents = haPending.value.filter {
+            it.operation == HaOperation.CREATE && (calendarId == null || it.calendarId == calendarId)
+        }.map { pending ->
             val source = sources.firstOrNull { it.id == pending.calendarId }
             AgendaEvent(pending.calendarId, source?.name ?: "Home Assistant", pending.title,
-                pending.originalStart, pending.originalEnd, false, pending.originalDescription,
+                pending.originalStart, pending.originalEnd, !pending.originalStart.contains('T'), pending.originalDescription,
                 pending.originalLocation, null, null, CalendarProviderKind.HOME_ASSISTANT)
         }
         val pendingDavEvents = PendingDavAgenda.merge(emptyList(), pendingDavDrafts.value)
-            .filter { it.occursIn(range) }
+            .filter { (calendarId == null || it.calendarId == calendarId) && it.occursIn(range) }
         return PhotoCalendarScan(found.distinctBy { it.identity }, unchecked,
             (pendingHaEvents + pendingDavEvents).distinctBy { it.identity })
     }
     private fun savePosition() = calendarStore.savePosition(preferenceScope(),
-        CalendarPosition(selectedDate.value, calendarAnchor.value, monthSelectedDate.value, activeAgenda.value))
+        CalendarPosition(selectedDate.value, calendarAnchor.value, monthSelectedDate, activeAgenda.value))
     fun setCalendarPreferences(value: CalendarPreferences) {
         val old = calendarPreferences.value
         val previousView = calendarPreferences.value.view
@@ -1374,10 +1382,16 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
         val previous = actualToday.value
         if (current != previous) {
             actualToday.value = current
-            if (!dayBrowsing.value && selectedDate.value == previous) {
-                selectedDate.value = current
+            val followToday = !dayBrowsing.value && selectedDate.value == previous
+            val followMonth = activeAgenda.value == "Calendar" &&
+                calendarView.value == CalendarView.MONTH && monthDayOverride.value == null &&
+                calendarAnchor.value.withDayOfMonth(1) == previous.withDayOfMonth(1) &&
+                current.withDayOfMonth(1) != previous.withDayOfMonth(1)
+            if (followToday) selectedDate.value = current
+            if (followMonth) calendarAnchor.value = current
+            if (followToday || followMonth) {
                 savePosition()
-                if (activeAgenda.value == "Today") refresh()
+                if (followMonth || activeAgenda.value == "Today") refresh()
             }
         }
     }
@@ -1397,15 +1411,18 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun calendarRange() = calendarView.value.range(calendarAnchor.value)
     fun calendarDataRange(): DateRange = if (calendarView.value == CalendarView.MONTH)
-        com.tinkercobble.ham.data.MonthAgenda.range(calendarAnchor.value) else calendarRange()
+        MonthAgenda.range(calendarAnchor.value) else calendarRange()
     fun moveCalendar(direction: Long) {
         navigationDirection.intValue = direction.toInt()
         calendarAnchor.value = calendarView.value.move(calendarAnchor.value, direction)
-        if (calendarView.value == CalendarView.MONTH) monthSelectedDate.value = calendarAnchor.value.withDayOfMonth(1)
+        monthDayOverride.value = null
         savePosition()
         refresh()
     }
-    fun selectMonthDay(day: LocalDate) { monthSelectedDate.value = day; savePosition() }
+    fun selectMonthDay(day: LocalDate) {
+        monthDayOverride.value = day.takeUnless { it == actualToday.value }
+        savePosition()
+    }
     fun selectedWritable(id: String?) = CalendarSelection.resolveVisibleWritable(
         id, calendars.value, ::isCalendarVisible)
     fun onAndroidWritePermissionResult() {
@@ -1416,34 +1433,48 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
     var events = androidx.compose.runtime.mutableStateOf<List<AgendaEvent>>(emptyList())
     var tasks = androidx.compose.runtime.mutableStateOf<List<TodoEntry>>(emptyList())
     var taskError = androidx.compose.runtime.mutableStateOf("")
-    var loading = androidx.compose.runtime.mutableStateOf(client.connected)
+    var loading = androidx.compose.runtime.mutableStateOf(hasAgendaSource)
     var message = androidx.compose.runtime.mutableStateOf("")
 
-    init { loadSavedGroupScope(); if (hasAgendaSource) viewModelScope.launch {
-        val serial = refreshGeneration.next()
-        val cached = withContext(Dispatchers.IO) { agendaCache.load(preferenceScope()) }
-        initialCacheRestored = true
-        if (!refreshGeneration.accepts(serial) || !hasAgendaSource) return@launch
-        if (cached != null) {
-            calendars.value = cached.calendars
-            events.value = cached.events
-        }
-        try { reloadPendingDav() }
-        catch (_: Exception) { davMessage.value = "Pending calendar changes could not be opened" }
-        withContext(Dispatchers.IO) {
-            runCatching { DavBackgroundSync.scheduleIfQueued(getApplication(), false) }
-        }
-        refresh()
-    } else {
-        initialCacheRestored = true
+    init {
+        loadSavedGroupScope()
+        initialCacheRestored = !hasAgendaSource
         viewModelScope.launch {
+            if (!initialCacheRestored) {
+                val scope = preferenceScope()
+                val serial = refreshGeneration.next()
+                val cached = withContext(Dispatchers.IO) { agendaCache.load(scope) }
+                val current = refreshGeneration.accepts(serial) && preferenceScope() == scope
+                if (current && cached != null && hasAgendaSource) {
+                    val sources = cached.calendars.filter { source ->
+                        when (source.provider) {
+                            CalendarProviderKind.HOME_ASSISTANT -> client.connected
+                            CalendarProviderKind.ANDROID ->
+                                androidEnabled.value && androidPermissionGranted.value
+                            CalendarProviderKind.CALDAV ->
+                                davAccounts.value.any { source.id.startsWith("dav:${it.id}:") }
+                            CalendarProviderKind.ICS ->
+                                icsSubscriptions.value.any { source.id == "ics:${it.id}" }
+                        }
+                    }
+                    val ids = sources.mapTo(mutableSetOf()) { it.id }
+                    calendars.value = sources
+                    events.value = cached.events.filter { it.calendarId in ids }
+                }
+                initialCacheRestored = true
+                val shouldRefresh = current || refreshRequestedWhileRestoring
+                refreshRequestedWhileRestoring = false
+                if (shouldRefresh && hasAgendaSource) refresh()
+                else if (current) loading.value = false
+            }
             try { reloadPendingDav() }
+            catch (e: CancellationException) { throw e }
             catch (_: Exception) { davMessage.value = "Pending calendar changes could not be opened" }
             withContext(Dispatchers.IO) {
                 runCatching { DavBackgroundSync.scheduleIfQueued(getApplication(), false) }
             }
         }
-    } }
+    }
     fun refreshIfStaleOnResume() {
         val canReadNow = androidProvider.canRead()
         val canWriteNow = androidProvider.canWrite()
@@ -1466,14 +1497,20 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
             events.value = events.value.filter { it.provider != CalendarProviderKind.ANDROID }
         }
         if (!hasAgendaSource) return
+        // Navigation and observers can request a refresh before the IO cache read returns.
+        // Keep the newest screen/date and start its refresh after the saved agenda is shown.
+        if (!initialCacheRestored) {
+            refreshRequestedWhileRestoring = true
+            return
+        }
         refreshJob?.cancel()
         val serial = refreshGeneration.next()
         val range = if (activeAgenda.value == "Calendar") calendarDataRange()
             else DateRange(selectedDate.value, selectedDate.value.plusDays(1))
+        loading.value = true
         refreshJob = viewModelScope.launch { refreshMutex.withLock {
         if (!refreshGeneration.accepts(serial)) return@withLock
         val offlineNow = offline.value
-        loading.value = true
         try {
             val priorHa = calendars.value.filter { it.provider == CalendarProviderKind.HOME_ASSISTANT }
             val priorAndroid = calendars.value.filter { it.provider == CalendarProviderKind.ANDROID }
@@ -1787,7 +1824,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
         val current = LocalDate.now()
         selectedDate.value = current
         calendarAnchor.value = current
-        monthSelectedDate.value = current
+        monthDayOverride.value = null
         dayBrowsing.value = false
         savePosition()
         refresh()
@@ -1795,10 +1832,10 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
     fun openAtToday() {
         val current = LocalDate.now()
         val changed = selectedDate.value != current || calendarAnchor.value != current ||
-            monthSelectedDate.value != current || activeAgenda.value != "Today" || dayBrowsing.value
+            monthDayOverride.value != null || activeAgenda.value != "Today" || dayBrowsing.value
         selectedDate.value = current
         calendarAnchor.value = current
-        monthSelectedDate.value = current
+        monthDayOverride.value = null
         activeAgenda.value = "Calendar"
         val default = calendarPreferences.value.defaultView
         if (calendarPreferences.value.view != default)
@@ -1834,7 +1871,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
             val position = calendarStore.loadPosition(session.server)
             selectedDate.value = position.selected
             calendarAnchor.value = position.anchor
-            monthSelectedDate.value = position.monthDay
+            monthDayOverride.value = null
             activeAgenda.value = position.agenda
             clientId.value = session.clientId
             connected.value = true
@@ -1854,6 +1891,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
         loading.value = true
         refreshJob?.cancel()
         refreshGeneration.next()
+        refreshRequestedWhileRestoring = false
         val accepted = HaMutationDispatcher.exclusive { client.disconnect(requestRevocation) }
         connected.value = false
         server.value = ""
@@ -1874,6 +1912,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
     fun clearLoadedInformation() {
         refreshJob?.cancel()
         refreshGeneration.next()
+        refreshRequestedWhileRestoring = false
         agendaCache.clear()
         updateWidget()
         davResources.clear()

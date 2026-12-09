@@ -84,7 +84,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.Color
@@ -142,7 +141,7 @@ import com.tinkercobble.ham.data.EventTemplateStore
 import com.tinkercobble.ham.data.QuickAddDraft
 import com.tinkercobble.ham.data.QuickAddDraftStore
 import com.tinkercobble.ham.data.AddressVerification
-import com.tinkercobble.ham.data.VenueCandidate
+import com.tinkercobble.ham.data.EventImageAttachment
 import com.tinkercobble.ham.data.ScreenshotExtraction
 import com.tinkercobble.ham.data.LocalTask
 import com.tinkercobble.ham.data.LocalTaskStore
@@ -234,7 +233,7 @@ class MainActivity : ComponentActivity() {
 
 private val pages = listOf("Today", "Calendar", "Quick Add", "Find Time", "Tasks", "Search", "Settings", "About")
 private val dayFormat = DateTimeFormatter.ofPattern("EEE, MMM d")
-private data class EventCopyRequest(val id: java.util.UUID, val draft: IcsImportDraft,
+internal data class EventCopyRequest(val id: java.util.UUID, val draft: IcsImportDraft,
     val sourceId: String, val sourceName: String, val moveSource: AgendaEvent? = null)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -479,13 +478,16 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                 Column(Modifier.weight(1f).fillMaxSize()) {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                         Column(Modifier.widthIn(max = 900.dp).fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                            if (model.loading.value && page != "Calendar") Text("Updating…", style = MaterialTheme.typography.labelMedium,
+                            val emptyAgenda = model.calendars.value.isEmpty() && page in listOf("Today", "Calendar", "Calendars")
+                            if (model.loading.value && page != "Calendar" && !emptyAgenda) Text("Updating…", style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary)
                             if (model.message.value.isNotBlank() && model.message.value != "Updated from Home Assistant" &&
                                 !(page == "Calendar" && model.message.value == "Calendars updated"))
                                 Text(model.message.value, style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (model.calendars.value.isEmpty() && page in listOf("Today", "Calendar", "Calendars")) {
+                            if (emptyAgenda && model.loading.value) {
+                                Text("Loading calendars…", style = MaterialTheme.typography.headlineSmall)
+                            } else if (emptyAgenda) {
                                 Text("No calendars found yet", style = MaterialTheme.typography.headlineSmall)
                                 Text("Connect an existing calendar to see events, or create a local calendar on this device.")
                                 Button(onClick = ::openSetup) { Text("+ Add Calendar") }
@@ -509,7 +511,7 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                         }
                                         model.selectedDate.value = event.date
                                         model.calendarAnchor.value = event.date
-                                        model.monthSelectedDate.value = event.date
+                                        model.selectMonthDay(event.date)
                                         focusExistingEvent = event
                                         navigate("Calendar")
                                     })
@@ -521,12 +523,26 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                     onCancel = { screenshotUri = null; goBack() },
                                     onSaved = { screenshotUri = null; model.activeAgenda.value = "Calendar";
                                         pageHistory.clear(); page = "Calendar" },
-                                    onSettings = { screenshotUri = null; showPage("Settings") })
+                                    onSettings = { screenshotUri = null; showPage("Settings") },
+                                    onResumeDraft = { screenshotUri = null })
                                 "Photo Appointments" -> PhotoAppointmentPage(model, photoImportUri,
                                     onCancel = { photoImportUri = null; goBack() },
                                     onOpenCalendar = { date -> model.calendarAnchor.value = date; photoImportUri = null;
                                         pageHistory.clear(); page = "Calendar" })
-                                "Image Action" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                "Flyer Events" -> photoImportUri?.let { image ->
+                                    FlyerEventPage(model, image, onCancel = { goBack() },
+                                        onImported = { date ->
+                                            model.selectedDate.value = date
+                                            model.calendarAnchor.value = date
+                                            model.selectMonthDay(date)
+                                            model.enterCalendar()
+                                            photoImportUri = null
+                                            pageHistory.clear()
+                                            page = "Calendar"
+                                        })
+                                }
+                                "Image Action" -> Column(Modifier.verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text("Import from image", style = MaterialTheme.typography.headlineSmall)
                                     Text("Use a photo or screenshot. Review extracted details before saving.")
                                     OutlinedButton(onClick = { screenshotPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
@@ -542,6 +558,7 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                     Button(onClick = { screenshotUri = photoImportUri; photoImportUri = null; showPage("Screenshot") }, enabled = photoImportUri != null) {
                                         Text("One event")
                                     }
+                                    OutlinedButton(onClick = { showPage("Flyer Events") }, enabled = photoImportUri != null) { Text("Flyer or school schedule") }
                                     OutlinedButton(onClick = { showPage("Photo Appointments") }, enabled = photoImportUri != null) { Text("Appointment list") }
                                     TextButton(onClick = { photoImportUri = null; goBack() }) { Text("Cancel") }
                                 }
@@ -954,7 +971,7 @@ private fun AgendaContent(model: HamViewModel, days: List<LocalDate>, openCalend
     val context = LocalContext.current
     val displayKey = "${model.activeAgenda.value}-${model.calendarView.value}-${days.firstOrNull()}"
     val monthSections = if (month) MonthAgenda.sections(days.first(), model.visibleEvents,
-        model.monthSelectedDate.value) else emptyList()
+        model.monthSelectedDate) else emptyList()
     LaunchedEffect(focusEvent?.identity, model.visibleEvents, model.loading.value) {
         if (focusEvent != null && !model.loading.value) {
             val match = model.visibleEvents.firstOrNull { it.identity == focusEvent.identity }
@@ -1009,7 +1026,7 @@ private fun AgendaContent(model: HamViewModel, days: List<LocalDate>, openCalend
                     }
                     if (expanded) {
                         EventGroups.display(section.events).groupBy { group ->
-                            maxOf(group.first().date, section.month.atDay(1))
+                            section.dayFor(group.first())
                         }.forEach { (day, groups) ->
                             item(key = "month-day-${section.month}-$day") {
                                 Text(day.format(DateTimeFormatter.ofPattern("EEEE, MMM d")),
@@ -1081,7 +1098,7 @@ private fun MonthGrid(model: HamViewModel) {
         cells.chunked(7).forEach { week ->
             Row(Modifier.fillMaxWidth()) { week.forEach { day ->
                 val inMonth = range.contains(day)
-                val selected = day == model.monthSelectedDate.value
+                val selected = day == model.monthSelectedDate
                 val today = day == model.actualToday.value
                 val events = if (inMonth) EventGroups.display(CalendarDisplay.onDay(model.visibleEvents, day)) else emptyList()
                 Surface(onClick = { if (inMonth) model.selectMonthDay(day) }, enabled = inMonth,
@@ -1235,7 +1252,7 @@ internal fun EventLocationLink(location: String) {
 }
 
 @Composable
-private fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: HamViewModel,
+internal fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: HamViewModel,
     close: () -> Unit, manage: (String) -> Unit, copy: (EventCopyRequest) -> Unit) {
     val context = LocalContext.current
     var confirmExport by remember(event.identity) { mutableStateOf(false) }
@@ -1275,9 +1292,19 @@ private fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: Ham
             event.provider == CalendarProviderKind.HOME_ASSISTANT && source.canDelete &&
                 event.recurrenceKnown && event.rrule == null)
     var confirmDelete by remember(event.identity) { mutableStateOf(false) }
+    var editSchedule by remember(event.identity) { mutableStateOf(false) }
     var editDetails by remember(event.identity) { mutableStateOf(false) }
-    var detailDescription by remember(event.identity) { mutableStateOf(event.description) }
+    var optionsOpen by remember(event.identity) { mutableStateOf(false) }
+    var addressOpen by remember(event.identity) { mutableStateOf(false) }
+    var notesOpen by remember(event.identity) { mutableStateOf(false) }
+    val imageDetails = remember(event.description) { EventImageAttachment.read(event.description) }
+    var detailDescription by remember(event.identity, event.description) { mutableStateOf(imageDetails.notes) }
     var detailLocation by remember(event.identity) { mutableStateOf(event.location) }
+    fun openDetails(location: String = event.location) {
+        detailDescription = imageDetails.notes
+        detailLocation = location
+        editDetails = true
+    }
     var confirmTimeChange by remember(event.identity) { mutableStateOf(false) }
     var confirmDateChange by remember(event.identity) { mutableStateOf(false) }
     val canEditAllDayDate = editable &&
@@ -1312,13 +1339,16 @@ private fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: Ham
     val timedValid = !(timeChanged || (canEditTimedDate && dateChanged)) || runCatching {
         com.tinkercobble.ham.data.TimedEventTime.parse(newDate ?: event.date, providerStart, providerEnd)
     }.isSuccess
-    val attachmentId = remember(event.identity) {
-        Regex("ham-attachment://([0-9a-f-]{36})").find(event.description)?.groupValues?.get(1)
-    }
-    var attachmentImage by remember(event.identity) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var attachmentError by remember(event.identity) { mutableStateOf("") }
-    LaunchedEffect(attachmentId, model.offline.value) {
-        if (attachmentId != null && !model.offline.value) {
+    val attachmentId = imageDetails.id
+    val canEditDetails = editable && (event.provider == CalendarProviderKind.ANDROID ||
+        event.provider == CalendarProviderKind.HOME_ASSISTANT && attachmentId == null ||
+        event.provider == CalendarProviderKind.CALDAV)
+    var attachmentOpen by remember(event.identity, attachmentId) { mutableStateOf(false) }
+    var attachmentImage by remember(event.identity, attachmentId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var attachmentError by remember(event.identity, attachmentId) { mutableStateOf("") }
+    LaunchedEffect(attachmentId, attachmentOpen, model.offline.value) {
+        if (attachmentId != null && attachmentOpen && !model.offline.value) {
+            attachmentError = ""
             try {
                 val bytes = com.tinkercobble.ham.data.HomeAssistantClient(context).screenshot(attachmentId)
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -1328,15 +1358,28 @@ private fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: Ham
                 attachmentImage = BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
                     BitmapFactory.Options().apply { inSampleSize = sample })
                     ?: error("Could not display screenshot")
-            } catch (e: Exception) { attachmentError = e.message ?: "Screenshot unavailable" }
-        } else if (attachmentId != null) attachmentError = "Screenshot unavailable while Offline is on"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) { attachmentError = "Could not load the original image from Home Assistant." }
+        }
     }
-    AlertDialog(onDismissRequest = close, title = { Text("Event details") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            if (editable || editableSeries) OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") })
-            else Text(event.summary, style = MaterialTheme.typography.titleMedium)
-            if (editableSeries) Text("Changes here apply to the entire series, not just this date.",
-                style = MaterialTheme.typography.bodySmall)
+    AlertDialog(onDismissRequest = close, title = {
+        Text(event.summary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    }, text = {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val lastAllDayDate = if (event.allDay)
+                runCatching { LocalDate.parse(event.end).minusDays(1) }.getOrNull() else null
+            val displayDate = startLocal?.toLocalDate() ?: event.date
+            Text(if (lastAllDayDate != null && lastAllDayDate.isAfter(displayDate))
+                "${readableDate(displayDate)} – ${readableDate(lastAllDayDate)}" else readableDate(displayDate),
+                style = MaterialTheme.typography.titleSmall)
+            Text(when {
+                event.allDay -> "All day"
+                startLocal != null && endLocal != null && startLocal.toLocalDate() == endLocal.toLocalDate() ->
+                    "$originalStartText – $originalEndText"
+                else -> "${CalendarDisplay.dateTime(event.start)} – ${CalendarDisplay.dateTime(event.end)}"
+            }, style = MaterialTheme.typography.bodyMedium)
+            Text(event.calendarName, style = MaterialTheme.typography.bodySmall)
             when (model.pendingStateFor(event)) {
                 DavPendingState.QUEUED -> Text("This event is saved on this device and awaits calendar synchronization.",
                     style = MaterialTheme.typography.bodySmall)
@@ -1351,76 +1394,107 @@ private fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: Ham
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 null -> Unit
             }
-            Text("Calendar: ${event.calendarName}")
-            Text("Integration: ${source?.source ?: "Not provided by Home Assistant"}", style = MaterialTheme.typography.bodySmall)
-            SelectionContainer { Text("Entity ID: ${event.calendarId}", style = MaterialTheme.typography.bodySmall) }
-            Text(if (event.allDay) "${event.date.format(dayFormat)} · All day"
-                else "${CalendarDisplay.dateTime(event.start)} – ${CalendarDisplay.dateTime(event.end)}")
-            if (canEditAllDayDate || canEditTimedDate) {
-                OutlinedTextField(newDateText, { newDateText = it },
-                    label = { Text("Move to date (YYYY-MM-DD)") }, singleLine = true)
-                if (!dateValid) Text("Enter a valid date as YYYY-MM-DD.",
-                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
-            if (canEditTime) {
-                Text(if (editableSeries) "Change time for every occurrence " else
-                    "Change same-day time ", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EventTimeField(startText, { startText = it }, "Start time", Modifier.weight(1f))
-                    EventTimeField(endText, { endText = it }, "End time", Modifier.weight(1f))
+            val location = EventLocationIntents.visibleLocation(event.location)
+            if (location != null) {
+                HorizontalDivider()
+                Text("Location", style = MaterialTheme.typography.labelMedium)
+                EventLocationLink(location)
+                if (AddressVerification.streetAddress(location) != null) {
+                    TextButton(onClick = { addressOpen = !addressOpen }) {
+                        Text(if (addressOpen) "Hide address check" else "Check saved address")
+                    }
+                    if (addressOpen) AddressCheck(location, model.offline.value,
+                        onMatch = if (canEditDetails) ({ match -> openDetails(match) }) else null)
                 }
-                if (!timedValid) Text("Choose valid times with the end later on the same day.",
-                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
-            EventLocationIntents.visibleLocation(event.location)?.let { EventLocationLink(it) }
-            if (event.description.isNotBlank() && !event.description.equals("null", ignoreCase = true)) {
-                Text("Description and provenance notes", style = MaterialTheme.typography.labelMedium)
-                SelectionContainer { Text(event.description) }
-            }
-            if (editable && (event.provider == CalendarProviderKind.ANDROID ||
-                event.provider == CalendarProviderKind.HOME_ASSISTANT && attachmentId == null ||
-                event.provider == CalendarProviderKind.CALDAV))
-                TextButton(onClick = { editDetails = true }) {
-                    Text("Edit location and description")
+            if (imageDetails.notes.isNotBlank() && !imageDetails.notes.equals("null", ignoreCase = true)) {
+                if (attachmentId != null || imageDetails.notes.length > 240) {
+                    TextButton(onClick = { notesOpen = !notesOpen }) {
+                        Text(if (notesOpen) "Hide notes" else "Show notes")
+                    }
                 }
+                if (notesOpen || (attachmentId == null && imageDetails.notes.length <= 240)) {
+                    Text("Notes", style = MaterialTheme.typography.labelMedium)
+                    SelectionContainer { Text(imageDetails.notes) }
+                }
+            }
+            if (canEditDetails) {
+                TextButton(onClick = { openDetails() }) {
+                    Text("Edit location and notes")
+                }
+            }
             if (attachmentId != null) {
-                Text("Original screenshot", style = MaterialTheme.typography.labelMedium)
-                attachmentImage?.let { Image(it.asImageBitmap(), "Original event screenshot",
-                    Modifier.fillMaxWidth().heightIn(max = 280.dp)) }
-                if (attachmentError.isNotBlank()) Text(attachmentError, color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { attachmentOpen = !attachmentOpen }) {
+                    Text(if (attachmentOpen) "Hide original image" else "View original image")
+                }
+                if (attachmentOpen) {
+                    val bitmap = attachmentImage
+                    when {
+                        bitmap != null -> Image(bitmap.asImageBitmap(), "Original event image",
+                            Modifier.fillMaxWidth().heightIn(max = 280.dp))
+                        model.offline.value -> Text("Original image unavailable while Offline is on.")
+                        attachmentError.isNotBlank() -> Text(attachmentError, color = MaterialTheme.colorScheme.error)
+                        else -> Text("Loading original image…")
+                    }
+                }
             }
-            TextButton(onClick = { manage(event.calendarId) }) { Text("Manage this calendar") }
-            TextButton(onClick = { confirmExport = true }) { Text("Export this event as ICS") }
-            if (event.provider == CalendarProviderKind.ANDROID && !event.allDay &&
-                editable && source?.canCreate == true) {
-                TextButton(onClick = { remindersOpen = true }) { Text("Android calendar reminders") }
+            if (editable || editableSeries) {
+                TextButton(onClick = { editSchedule = !editSchedule }) {
+                    Text(if (editSchedule) "Hide title and time editor" else if (canEditTime || canEditAllDayDate)
+                        "Edit title and time" else "Edit title")
+                }
+                if (editSchedule) {
+                    OutlinedTextField(title, { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
+                    if (editableSeries) Text("Changes here apply to the entire series.",
+                        style = MaterialTheme.typography.bodySmall)
+                    if (canEditAllDayDate || canEditTimedDate) EventDateField(newDateText) { newDateText = it }
+                    if (canEditTime) {
+                        EventTimeField(startText, { startText = it }, "Start time", Modifier.fillMaxWidth())
+                        EventTimeField(endText, { endText = it }, "End time", Modifier.fillMaxWidth())
+                        if (!timedValid) Text("Choose valid times with the end later on the same day.",
+                            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
-            if (source != null) {
-                TextButton(onClick = { localRemindersOpen = true }) { Text("HAM local reminders") }
+            TextButton(onClick = { optionsOpen = !optionsOpen }) {
+                Text(if (optionsOpen) "Hide more options" else "More options")
             }
-            TextButton(onClick = {
-                runCatching {
-                    EventCopyRequest(java.util.UUID.randomUUID(), EventCopyDraft.from(event),
-                        event.calendarId, event.calendarName)
-                }.onSuccess { copy(it) }
-                    .onFailure { copyError = "This event cannot be copied safely with the current calendar format." }
-            }) { Text("Copy to another calendar") }
-            if (event.provider == CalendarProviderKind.ANDROID && removable && event.rrule == null)
+            if (optionsOpen) {
+                Text(source?.source ?: "Calendar source unavailable", style = MaterialTheme.typography.bodySmall)
+                SelectionContainer { Text("Calendar ID: ${event.calendarId}", style = MaterialTheme.typography.bodySmall) }
+                TextButton(onClick = { manage(event.calendarId) }) { Text("Manage this calendar") }
+                TextButton(onClick = { confirmExport = true }) { Text("Export this event as ICS") }
+                if (event.provider == CalendarProviderKind.ANDROID && !event.allDay &&
+                    editable && source?.canCreate == true) {
+                    TextButton(onClick = { remindersOpen = true }) { Text("Android calendar reminders") }
+                }
+                if (source != null) {
+                    TextButton(onClick = { localRemindersOpen = true }) { Text("HAM local reminders") }
+                }
                 TextButton(onClick = {
                     runCatching {
                         EventCopyRequest(java.util.UUID.randomUUID(), EventCopyDraft.from(event),
-                            event.calendarId, event.calendarName, event)
+                            event.calendarId, event.calendarName)
                     }.onSuccess { copy(it) }
-                        .onFailure { copyError = "This event cannot be moved safely with the current calendar format." }
-                }) { Text("Move to another Android calendar") }
-            if (exportError.isNotBlank()) Text(exportError, color = MaterialTheme.colorScheme.error)
-            if (copyError.isNotBlank()) Text(copyError, color = MaterialTheme.colorScheme.error)
-            if (removable || removableSeries)
-                TextButton(onClick = { confirmDelete = true }) {
-                    Text(if (removableSeries) "Remove entire series" else "Remove event")
-                }
-            if (!editable && !editableSeries && !removable && !removableSeries)
-                Text("This event can't be edited here.", style = MaterialTheme.typography.bodySmall)
+                        .onFailure { copyError = "This event cannot be copied safely with the current calendar format." }
+                }) { Text("Copy to another calendar") }
+                if (event.provider == CalendarProviderKind.ANDROID && removable && event.rrule == null)
+                    TextButton(onClick = {
+                        runCatching {
+                            EventCopyRequest(java.util.UUID.randomUUID(), EventCopyDraft.from(event),
+                                event.calendarId, event.calendarName, event)
+                        }.onSuccess { copy(it) }
+                            .onFailure { copyError = "This event cannot be moved safely with the current calendar format." }
+                    }) { Text("Move to another Android calendar") }
+                if (exportError.isNotBlank()) Text(exportError, color = MaterialTheme.colorScheme.error)
+                if (copyError.isNotBlank()) Text(copyError, color = MaterialTheme.colorScheme.error)
+                if (removable || removableSeries)
+                    TextButton(onClick = { confirmDelete = true }) {
+                        Text(if (removableSeries) "Remove entire series" else "Remove event")
+                    }
+                if (!editable && !editableSeries && !removable && !removableSeries)
+                    Text("This event can't be edited here.", style = MaterialTheme.typography.bodySmall)
+            }
         }
     }, confirmButton = {
         if ((editable || editableSeries) && source != null &&
@@ -1439,7 +1513,10 @@ private fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: Ham
                     "Save series title" else "Save change")
             }
         else TextButton(onClick = close) { Text("Close") }
-    }, dismissButton = { if (editable || editableSeries) TextButton(onClick = close) { Text("Cancel") } })
+    }, dismissButton = {
+        if ((editable || editableSeries) && (title != event.summary || timeChanged || dateChanged))
+            TextButton(onClick = close) { Text("Cancel") }
+    })
     if (confirmExport) AlertDialog(
         onDismissRequest = { confirmExport = false },
         title = { Text("Export event") },
@@ -1454,12 +1531,11 @@ private fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: Ham
         }) { Text("Choose save location") } },
         dismissButton = { TextButton(onClick = { confirmExport = false }) { Text("Cancel") } },
     )
-    if (editDetails && source != null && editable &&
-        (event.provider == CalendarProviderKind.ANDROID ||
-            event.provider == CalendarProviderKind.HOME_ASSISTANT && attachmentId == null ||
-            event.provider == CalendarProviderKind.CALDAV)) {
+    if (editDetails && source != null && canEditDetails) {
+        val savedDescription = if (detailDescription == imageDetails.notes) event.description
+            else imageDetails.withNotes(detailDescription)
         val detailValid = runCatching { com.tinkercobble.ham.data.EventDraftDetails.of(
-            detailDescription, detailLocation) }.isSuccess
+            savedDescription, detailLocation) }.isSuccess
         AlertDialog(onDismissRequest = { editDetails = false },
             title = { Text("Edit event details") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()),
@@ -1468,21 +1544,22 @@ private fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: Ham
                 OutlinedTextField(detailLocation,
                     { if (it.length <= 8_192) detailLocation = it },
                     label = { Text("Location") }, modifier = Modifier.fillMaxWidth())
+                AddressCheck(detailLocation, model.offline.value, onMatch = { detailLocation = it })
                 OutlinedTextField(detailDescription,
                     { if (it.length <= 65_536) detailDescription = it },
-                    label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
+                    label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
                 Text(if (source.provider == CalendarProviderKind.ANDROID)
                     "Save to this Android calendar. Its account may sync the change to other devices."
                 else "HAM saves this change encrypted on this device and sends it directly to the selected calendar server. Review pending changes in Settings if it cannot be confirmed.",
                     style = MaterialTheme.typography.bodySmall)
             } },
             confirmButton = { Button(onClick = {
-                model.editEventDetails(source, event, detailDescription, detailLocation) {
+                model.editEventDetails(source, event, savedDescription, detailLocation) {
                     editDetails = false
                     close()
                 }
             }, enabled = detailValid &&
-                (detailDescription != event.description || detailLocation != event.location) &&
+                (savedDescription != event.description || detailLocation != event.location) &&
                 !model.loading.value) { Text("Save details") } },
             dismissButton = { TextButton(onClick = { editDetails = false }) { Text("Cancel") } })
     }
@@ -1860,22 +1937,6 @@ private fun QuickAddPage(model: HamViewModel, suggestedSlot: Pair<String, String
     var venue by rememberSaveable { mutableStateOf("") }
     var address by rememberSaveable { mutableStateOf("") }
     val location = ScreenshotExtraction.eventLocation(venue, address)
-    val lookupPrefs = remember(context) { context.getSharedPreferences("ham-address-lookup", 0) }
-    var lookupOptIn by remember { mutableStateOf(lookupPrefs.getBoolean("enabled", false)) }
-    var lookupRequest by remember { mutableStateOf("") }
-    var addressVerified by remember { mutableStateOf(false) }
-    var addressCandidates by remember { mutableStateOf<List<VenueCandidate>>(emptyList()) }
-    LaunchedEffect(lookupRequest, lookupOptIn, model.offline.value) {
-        val query = lookupRequest
-        if (query.isBlank() || !lookupOptIn || model.offline.value ||
-            !AddressVerification.complete(query)) return@LaunchedEffect
-        try {
-            val matches = AddressVerification.lookup(context, query)
-            if (lookupOptIn && address == query) addressCandidates = matches
-        } catch (_: Exception) {
-            if (address == query) addressCandidates = emptyList()
-        }
-    }
     var allDay by rememberSaveable { mutableStateOf(true) }
     var lastAllDayDateText by rememberSaveable { mutableStateOf("") }
     var repeatFrequency by rememberSaveable { mutableStateOf<RepeatFrequency?>(null) }
@@ -2199,29 +2260,9 @@ private fun QuickAddPage(model: HamViewModel, suggestedSlot: Pair<String, String
             onValueChange = { if (it.length <= 8_192) venue = it },
             label = { Text("Venue (optional)") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(value = address,
-            onValueChange = {
-                if (it.length <= 8_192) { address = it; addressVerified = false; addressCandidates = emptyList() }
-            }, label = { Text(if (addressVerified) "Verified address" else "Street address (optional)") },
-            modifier = Modifier.fillMaxWidth().onFocusChanged { focus ->
-                if (!focus.isFocused && lookupOptIn && !model.offline.value &&
-                    AddressVerification.complete(address))
-                    lookupRequest = address
-            })
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Switch(checked = lookupOptIn, onCheckedChange = {
-                lookupOptIn = it
-                lookupPrefs.edit().putBoolean("enabled", it).apply()
-                if (it && !model.offline.value && AddressVerification.complete(address)) lookupRequest = address
-                if (!it) addressCandidates = emptyList()
-            })
-            Text("Verify completed addresses using Android's location service (may send the address to its provider)",
-                style = MaterialTheme.typography.bodySmall)
-        }
-        addressCandidates.forEach { match ->
-            TextButton(onClick = { address = match.address; addressVerified = true; addressCandidates = emptyList() }) {
-                Text(match.address)
-            }
-        }
+            onValueChange = { if (it.length <= 8_192) address = it },
+            label = { Text("Street address (optional)") }, modifier = Modifier.fillMaxWidth())
+        AddressCheck(address, model.offline.value, onMatch = { address = it })
     }
     TextButton(onClick = { descriptionOpen = !descriptionOpen }) {
         Text(if (descriptionOpen) "Hide description" else if (description.isBlank()) "Add description (optional)" else "Edit description")
