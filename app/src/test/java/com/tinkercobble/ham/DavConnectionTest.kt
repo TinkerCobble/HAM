@@ -113,7 +113,10 @@ UID:example@example.test
 DTSTAMP:20261027T120000Z
 DTSTART;VALUE=DATE:20261101
 DTEND;VALUE=DATE:20261102
-SUMMARY:Sample day
+SUMMARY:Sample appoint
+ ment
+DESCRIPTION:Call before arriving.\nBring the con
+ firmation and a café receipt.
 END:VEVENT
 END:VCALENDAR""".trimIndent().replace("\n", "\r\n")
         val xml = """<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
@@ -138,9 +141,14 @@ END:VCALENDAR""".trimIndent().replace("\n", "\r\n")
         val range = DateRange(LocalDate.parse("2026-11-01"), LocalDate.parse("2026-11-02"))
         val read = DavConnection.readEvents(account, collection, source, range, http)
         assertEquals(1, read.events.size)
+        assertEquals("Sample appointment", read.events.single().summary)
+        assertEquals("Call before arriving.\nBring the confirmation and a café receipt.",
+            read.events.single().description)
+        assertEquals(0, read.unreadableItems)
         assertEquals(0, read.unsupportedRecurring)
         assertEquals("https://dav.example.test/user/calendars/family/item.ics", read.resources.single().url)
         assertEquals("\"v1\"", read.resources.single().etag)
+        assertEquals(ics, read.resources.single().ics.toString(Charsets.UTF_8))
         assertTrue(runCatching { DavConnection.readEvents(account,
             collection.copy(url = "https://other.example.test/"), CalendarSource("synthetic", "Family", 0),
             range, http) }.isFailure)

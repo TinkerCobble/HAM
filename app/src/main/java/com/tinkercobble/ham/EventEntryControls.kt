@@ -3,6 +3,7 @@ package com.tinkercobble.ham
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.OutlinedButton
@@ -13,9 +14,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.tinkercobble.ham.data.EventEntryTime
 import java.time.LocalDate
 import java.time.LocalTime
@@ -45,7 +48,8 @@ internal fun EventTimeField(value: String, onValueChange: (String) -> Unit, labe
     val formatted = clock?.let { EventEntryTime.display(it) }
     var focused by remember { mutableStateOf(false) }
     var editText by remember(value) { mutableStateOf(value) }
-    Row(modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(if (focused) editText else formatted ?: value, { editText = it; onValueChange(it) }, label = { Text(label) },
             supportingText = { if (value.isNotBlank() && clock == null) Text("Enter a time, such as 3:30 PM") },
             isError = value.isNotBlank() && clock == null,

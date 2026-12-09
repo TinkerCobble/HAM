@@ -14,8 +14,8 @@ android {
         applicationId = "com.tinkercobble.ham"
         minSdk = 28
         targetSdk = 36
-        versionCode = 168
-        versionName = "0.3.52"
+        versionCode = 176
+        versionName = "0.3.60"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resValue("string", "app_name", "HAM")
     }
