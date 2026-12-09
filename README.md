@@ -4,9 +4,9 @@ HAM is a native Android agenda for calendars the user chooses to connect. Home A
 
 ## Public release
 
-This repository contains the canonical HAM 0.3.51 (versionCode 167) source for `com.tinkercobble.ham`. The signed APK and matching source archive are distributed from [TinkerCobble's HAM page](https://tinkercobble.com/ham/) after release checks. This public repository contains an audited standalone source snapshot; private development Git history and signing material are not included. The older `.dev` package is separate and remains available only for migration compatibility.
+This repository contains the canonical HAM 0.3.60 (versionCode 176) source for `com.tinkercobble.ham`. The signed APK and matching source archive are distributed from [TinkerCobble's HAM page](https://tinkercobble.com/ham/) after release checks. This public repository contains an audited standalone source snapshot; private development Git history and signing material are not included. The older `.dev` package is separate and remains available only for migration compatibility.
 
-Code167 was installed and checked in place on the Note8 using the established signer. It unifies photo/screenshot import, routes imported events to the chosen calendar provider, and keeps US-locale time editing in AM/PM format. Pixel installation and optional real-account image storage acceptance remain unverified. HAM remains in active development; see [status](docs/STATUS.md). A public download does not claim full provider or feature acceptance.
+HAM 0.3.60 restores saved calendars before refreshing connected providers. This release also includes the flyer import review, calendar navigation improvements and CalDAV read fixes. See [status](docs/STATUS.md) for current validation and acceptance.
 
 ## Build
 
