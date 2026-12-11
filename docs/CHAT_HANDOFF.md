@@ -1,3 +1,7 @@
+## Version 0.3.62 / code178
+
+Build 178 contains the roomy Month view. See [status](STATUS.md) for behavior and [TinkerCobble](https://tinkercobble.com/ham/) for the signed versioned download and corresponding source.
+
 ## Version 0.3.60 / code176
 
 Audited release source includes saved-calendar startup, flyer review and CalDAV read improvements. Existing consent, provider write and protected-storage behavior apply. See the status and pinned artifacts for release read-back.

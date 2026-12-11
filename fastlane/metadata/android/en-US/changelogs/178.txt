@@ -1,0 +1,1 @@
+The Month view includes a calendar picker and highlights all-day events. Week rows expand to display every visible calendar event, with scrolling to reach the results on busy days.
