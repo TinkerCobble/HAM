@@ -1,17 +1,35 @@
 package com.tinkercobble.ham
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.lifecycle.ViewModelProvider
 import com.tinkercobble.ham.data.AgendaEvent
 import com.tinkercobble.ham.data.CalendarSource
 import com.tinkercobble.ham.data.CalendarView
 import com.tinkercobble.ham.ui.HamViewModel
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.time.LocalDate
@@ -19,6 +37,131 @@ import java.time.format.DateTimeFormatter
 
 class MonthAgendaInstrumentedTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun monthGridShowsEveryEventAndGrowsTheWeek() {
+        val date = LocalDate.of(2026, 12, 1)
+        val source = CalendarSource("calendar.sample", "Sample calendar", 0)
+        val titles = (1..23).map { "Fixture ${it.toString().padStart(2, '0')}" } +
+            "Final event with a deliberately long title that wraps across several lines"
+        val model = compose.runOnUiThread {
+            ViewModelProvider(compose.activity)[HamViewModel::class.java]
+        }
+        compose.waitUntil(10_000) { !model.loading.value }
+        compose.runOnUiThread {
+            model.androidEnabled.value = false
+            check(!model.hasAgendaSource)
+            model.calendars.value = listOf(source)
+            model.events.value = titles.mapIndexed { index, title ->
+                val allDay = index < 8
+                val minute = (index - 8).coerceAtLeast(0).toString().padStart(2, '0')
+                val start = if (allDay) date.toString() else "${date}T09:$minute:00"
+                val end = if (allDay) date.plusDays(1).toString() else "${date}T10:$minute:00"
+                AgendaEvent(source.id, source.name, title, start, end, allDay, "", "", title, null)
+            }
+        }
+        compose.onNodeWithText("Format").performClick()
+        compose.runOnUiThread {
+            model.calendarView.value = CalendarView.MONTH
+            model.actualToday.value = date
+            model.calendarAnchor.value = date
+        }
+
+        val dateLabel = DateTimeFormatter.ofPattern("EEE, MMM d")
+        val busyDay = hasContentDescription("${date.format(dateLabel)}, ${titles.size} events", substring = true)
+        val busyCell = compose.onNode(busyDay)
+        val quietCell = compose.onNodeWithContentDescription("${date.plusDays(1).format(dateLabel)}, 0 events")
+        val busyBounds = busyCell.getUnclippedBoundsInRoot()
+        val quietBounds = quietCell.getUnclippedBoundsInRoot()
+        assertEquals(busyBounds.top, quietBounds.top)
+        assertEquals(busyBounds.bottom, quietBounds.bottom)
+        val nextWeek = compose.onNodeWithContentDescription("${date.plusWeeks(1).format(dateLabel)}, 0 events")
+        assertTrue(nextWeek.getUnclippedBoundsInRoot().top >= busyBounds.bottom)
+        fun eventNode(title: String) =
+            compose.onNode(hasText(title) and hasAnyAncestor(busyDay), useUnmergedTree = true)
+
+        titles.forEach { title ->
+            val event = eventNode(title)
+            event.assertExists()
+            assertTrue(event.getUnclippedBoundsInRoot().bottom <= busyBounds.bottom)
+            val layouts = mutableListOf<TextLayoutResult>()
+            event.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val result = layouts.single()
+            assertFalse("Title clipped vertically: $title", result.didOverflowHeight)
+            assertEquals(title.length, result.getLineEnd(result.lineCount - 1, visibleEnd = true))
+            repeat(result.lineCount) { line ->
+                assertFalse(result.isLineEllipsized(line))
+                // Layout widths are rounded to whole pixels, but line edges can be fractional.
+                assertTrue("Title clipped horizontally: $title, edge ${result.getLineRight(line)}, " +
+                    "width ${result.size.width}", result.getLineRight(line) <= result.size.width + 1f)
+            }
+        }
+        eventNode(titles.first()).assertIsDisplayed()
+        eventNode(titles.last()).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun monthCalendarVisibilityAndAllDayTreatment() {
+        val date = LocalDate.of(2026, 12, 1)
+        val activities = CalendarSource("calendar.layout_activities", "Activities fixture", 0)
+        val home = CalendarSource("calendar.layout_home", "Home fixture", 0)
+        val model = compose.runOnUiThread {
+            ViewModelProvider(compose.activity)[HamViewModel::class.java]
+        }
+        compose.waitUntil(10_000) { !model.loading.value }
+        compose.runOnUiThread {
+            model.androidEnabled.value = false
+            check(!model.hasAgendaSource)
+            model.calendars.value = listOf(activities, home)
+            model.calendarPreferences.value = model.calendarPreferences.value.copy(
+                hidden = model.calendarPreferences.value.hidden - setOf(activities.id, home.id),
+                defaultId = activities.id,
+                view = CalendarView.MONTH,
+            )
+            model.events.value = listOf(
+                AgendaEvent(activities.id, activities.name, "All-day fixture", date.toString(),
+                    date.plusDays(1).toString(), true, "", "", "all-day", null),
+                AgendaEvent(home.id, home.name, "Timed fixture", "${date}T14:00:00",
+                    "${date}T15:00:00", false, "", "", "timed", null),
+            )
+        }
+        compose.onNodeWithText("Format").performClick()
+        compose.runOnUiThread {
+            model.calendarView.value = CalendarView.MONTH
+            model.actualToday.value = date
+            model.calendarAnchor.value = date
+        }
+
+        compose.runOnUiThread {
+            model.calendarPreferences.value = model.calendarPreferences.value.copy(view = CalendarView.MONTH)
+        }
+
+        val day = hasContentDescription(date.format(DateTimeFormatter.ofPattern("EEE, MMM d")), substring = true)
+        val allDay = hasText("All-day fixture") and hasAnyAncestor(day)
+        val timed = hasText("Timed fixture") and hasAnyAncestor(day)
+        val allDayStyle = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "All day")
+        val timedStyle = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Timed event")
+        compose.onNode(allDay and hasAnyAncestor(allDayStyle), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNode(timed and hasAnyAncestor(timedStyle), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNode(allDay and hasAnyAncestor(timedStyle), useUnmergedTree = true).assertDoesNotExist()
+
+        val toggle = compose.onNode(hasText("Activities fixture") and
+            SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+        val compact = compose.onAllNodes(hasText("Hide list")).fetchSemanticsNodes().isEmpty()
+        if (compact) compose.onNode(hasText("Calendars") and hasClickAction()).performClick()
+        toggle.assertIsDisplayed().assertIsOn().performClick().assertIsOff()
+        if (compact) compose.onNodeWithText("Done").performClick()
+        compose.onNode(allDay, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNode(timed, useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue(activities.id in model.calendarPreferences.value.hidden)
+            assertEquals(activities.id, model.calendarPreferences.value.defaultId)
+            assertEquals(2, model.events.value.size)
+        }
+
+        if (compact) compose.onNode(hasText("Calendars") and hasClickAction()).performClick()
+        toggle.assertIsOff().performClick().assertIsOn()
+        if (compact) compose.onNodeWithText("Done").performClick()
+        compose.onNode(allDay, useUnmergedTree = true).assertIsDisplayed()
+    }
 
     @Test fun returningToCurrentMonthStartsTheAgendaAtToday() {
         val today = LocalDate.of(2026, 12, 5)
@@ -47,11 +190,12 @@ class MonthAgendaInstrumentedTest {
             model.actualToday.value = today
             model.calendarAnchor.value = today
         }
-        compose.onNodeWithText("‹").performClick()
-        compose.onNodeWithText("›").performClick()
+        val monthNavigation = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+        compose.onNode(hasText("‹") and monthNavigation).performClick()
+        compose.onNode(hasText("›") and monthNavigation).performClick()
 
         val dateHeading = DateTimeFormatter.ofPattern("EEEE, MMM d")
-        val agenda = compose.onNode(hasScrollToIndexAction())
+        val agenda = compose.onNodeWithTag("calendar-agenda")
         agenda.performScrollToIndex(2)
         compose.onNodeWithText(today.format(dateHeading)).assertIsDisplayed()
         compose.onNodeWithText(first.format(dateHeading)).assertDoesNotExist()

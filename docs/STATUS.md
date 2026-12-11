@@ -1,3 +1,7 @@
+## Version 0.3.62 / code178
+
+Month view has a calendar picker, calendar-color highlights for all-day events, and week rows that grow to fit all visible events. A 24-event test verifies the last item remains reachable on a narrow screen.
+
 ## Version 0.3.60 / code176
 
 Startup restores the last saved calendar view before checking connected providers. Flyer review keeps its original image in view and opens Calendar on save. Also included are folded CalDAV line handling, current-month agenda navigation and event detail improvements.

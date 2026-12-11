@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -50,6 +51,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -77,6 +82,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,6 +99,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.Role
@@ -119,7 +126,6 @@ import com.tinkercobble.ham.data.CalendarProviderKind
 import com.tinkercobble.ham.data.CalendarSelection
 import com.tinkercobble.ham.data.CalendarView
 import com.tinkercobble.ham.data.CalendarDisplay
-import com.tinkercobble.ham.data.MonthLayout
 import com.tinkercobble.ham.data.WeekStart
 import com.tinkercobble.ham.data.EventGroups
 import com.tinkercobble.ham.data.DailyOverview
@@ -154,6 +160,9 @@ import com.tinkercobble.ham.data.LocalReminderStore
 import com.tinkercobble.ham.data.LocalReminderWhen
 import com.tinkercobble.ham.data.PinnedReminderText
 import com.tinkercobble.ham.ui.HamViewModel
+import com.tinkercobble.ham.ui.CalendarVisibilityPane
+import com.tinkercobble.ham.ui.MonthGrid
+import com.tinkercobble.ham.ui.calendarColor
 import com.tinkercobble.ham.ui.HamTheme
 import com.tinkercobble.ham.ui.LocalBackupPage
 import com.tinkercobble.ham.ui.PreferenceSyncPage
@@ -173,7 +182,6 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -924,20 +932,70 @@ private fun CalendarPage(model: HamViewModel, scroll: androidx.compose.foundatio
     openCalendars: (String?) -> Unit, onCopy: (EventCopyRequest) -> Unit,
     focusEvent: AgendaEvent? = null, onFocusConsumed: () -> Unit = {}) {
     val range = model.calendarRange()
+    val month = model.calendarView.value == CalendarView.MONTH
     LaunchedEffect(range.start, model.calendarView.value) { scroll.scrollToItem(0) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedButton(onClick = { model.moveCalendar(-1) }, modifier = Modifier.size(48.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("‹") }
-        Text(if (model.calendarView.value == CalendarView.MONTH) range.start.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
-            else "${range.start.format(DateTimeFormatter.ofPattern("MMM d"))} – " +
-                range.endExclusive.minusDays(1).format(DateTimeFormatter.ofPattern("MMM d, yyyy")),
-            style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        OutlinedButton(onClick = { model.moveCalendar(1) }, modifier = Modifier.size(48.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("›") }
+    var showSidePane by rememberSaveable { mutableStateOf(true) }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val inlinePane = month && maxWidth >= 640.dp
+        val content: @Composable () -> Unit = {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                if (inlinePane && showSidePane) CalendarVisibilityPane(model,
+                    onManage = { openCalendars(null) },
+                    modifier = Modifier.width(188.dp).fillMaxHeight())
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = if (month) 8.dp else 0.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (!month) OutlinedButton(onClick = { model.moveCalendar(-1) },
+                            modifier = Modifier.size(48.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("‹") }
+                        Text(
+                            if (month) range.start.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
+                            else "${range.start.format(DateTimeFormatter.ofPattern("MMM d"))} – " +
+                                range.endExclusive.minusDays(1).format(DateTimeFormatter.ofPattern("MMM d, yyyy")),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = if (month) FontWeight.SemiBold else FontWeight.Normal,
+                            textAlign = if (month) TextAlign.Start else TextAlign.Center,
+                            maxLines = if (month) 2 else 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).semantics { heading() },
+                        )
+                        if (month) {
+                            TextButton(onClick = {
+                                if (inlinePane) showSidePane = !showSidePane else scope.launch { drawer.open() }
+                            }) { Text(if (inlinePane && showSidePane) "Hide list" else "Calendars") }
+                            OutlinedButton(onClick = { model.moveCalendar(-1) },
+                                modifier = Modifier.size(48.dp).semantics { contentDescription = "Previous month" },
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("‹") }
+                        }
+                        OutlinedButton(onClick = { model.moveCalendar(1) }, modifier = Modifier.size(48.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("›") }
+                    }
+                    AgendaContent(model, range.days, openCalendars, Modifier.weight(1f).fillMaxWidth(), month,
+                        onCopy, scroll, focusEvent, onFocusConsumed)
+                }
+            }
+        }
+        if (month && !inlinePane) {
+            ModalNavigationDrawer(
+                drawerState = drawer,
+                gesturesEnabled = drawer.isOpen,
+                drawerContent = {
+                    ModalDrawerSheet(Modifier.widthIn(max = 300.dp), windowInsets = WindowInsets(0, 0, 0, 0)) {
+                        if (drawer.isOpen || drawer.targetValue == DrawerValue.Open) {
+                            CalendarVisibilityPane(model, onManage = {
+                                scope.launch { drawer.close() }
+                                openCalendars(null)
+                            }, modifier = Modifier.fillMaxSize(), onClose = { scope.launch { drawer.close() } })
+                        }
+                    }
+                },
+                content = content,
+            )
+            BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
+        } else content()
     }
-    AgendaContent(model, range.days, openCalendars, Modifier.fillMaxSize(), model.calendarView.value == CalendarView.MONTH,
-        onCopy, scroll, focusEvent, onFocusConsumed)
 }
 
 @Composable
@@ -1000,7 +1058,7 @@ private fun AgendaContent(model: HamViewModel, days: List<LocalDate>, openCalend
     }
     PullToRefreshBox(isRefreshing = model.loading.value, onRefresh = model::refresh, modifier = body) {
         LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxSize().graphicsLayer { translationX = slide.value }) {
+            modifier = Modifier.fillMaxSize().testTag("calendar-agenda").graphicsLayer { translationX = slide.value }) {
             if (month) {
                 item(key = "month-grid") { MonthGrid(model) }
                 if (monthSections.isEmpty()) item(key = "month-empty") {
@@ -1084,57 +1142,8 @@ private fun AgendaContent(model: HamViewModel, days: List<LocalDate>, openCalend
 }
 
 @Composable
-private fun MonthGrid(model: HamViewModel) {
-    val range = model.calendarRange()
-    val locale = LocalConfiguration.current.locales[0]
-    val firstDay = model.weekStart.value.firstDay(locale)
-    val cells = MonthLayout.cells(range.start, range.days.size, firstDay)
-    val days = MonthLayout.weekdays(firstDay)
-    Column {
-        Row(Modifier.fillMaxWidth()) { days.forEach { day ->
-            Text(day.getDisplayName(TextStyle.SHORT, locale), Modifier.weight(1f), textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.labelSmall)
-        } }
-        cells.chunked(7).forEach { week ->
-            Row(Modifier.fillMaxWidth()) { week.forEach { day ->
-                val inMonth = range.contains(day)
-                val selected = day == model.monthSelectedDate
-                val today = day == model.actualToday.value
-                val events = if (inMonth) EventGroups.display(CalendarDisplay.onDay(model.visibleEvents, day)) else emptyList()
-                Surface(onClick = { if (inMonth) model.selectMonthDay(day) }, enabled = inMonth,
-                    modifier = Modifier.weight(1f).heightIn(min = 102.dp).padding(1.dp)
-                        .semantics { contentDescription = "${day.format(dayFormat)}, ${events.size} events" +
-                            events.take(2).joinToString(prefix = if (events.isEmpty()) "" else ", ") { it.first().summary } },
-                    shape = MaterialTheme.shapes.small,
-                    color = if (selected) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (inMonth) 0.42f else 0.15f)) {
-                    Column(Modifier.fillMaxWidth().padding(3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(day.dayOfMonth.toString(), fontWeight = if (today) FontWeight.ExtraBold else FontWeight.Normal,
-                            color = if (today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.labelMedium, modifier = Modifier.align(Alignment.CenterHorizontally))
-                        events.take(2).forEach { group ->
-                            Surface(color = eventColor(group.first(), model),
-                                modifier = Modifier.fillMaxWidth().height(2.dp)) {}
-                            Text(group.first().summary, color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 9.sp, lineHeight = 10.sp, maxLines = 2,
-                                overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
-                        }
-                        if (events.size > 2) Text("+${events.size - 2} more", style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1)
-                    }
-                }
-            } }
-        }
-    }
-}
-
-@Composable
-private fun eventColor(event: AgendaEvent, model: HamViewModel): Color {
-    val source = model.calendars.value.find { it.id == event.calendarId }
-    val color = model.calendarPreferences.value.colors[event.calendarId] ?: source?.haColor
-    return color?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
-        ?: MaterialTheme.colorScheme.primary
-}
+private fun eventColor(event: AgendaEvent, model: HamViewModel): Color =
+    calendarColor(model, event.calendarId, model.calendars.value.find { it.id == event.calendarId }?.haColor)
 
 @Composable
 private fun EventCard(event: AgendaEvent, model: HamViewModel, groupSize: Int = 1, open: () -> Unit) {
