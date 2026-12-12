@@ -39,7 +39,7 @@ object UpdateService {
             val connection = open(UpdatePolicy.FEED_URL, 8_000)
             try {
                 when (connection.responseCode) {
-                    404 -> UpdateCheckResult(if (manual) "HAM update information is not available yet." else "")
+                    404 -> UpdateCheckResult(if (manual) "${BuildConfig.APP_NAME} update information is not available yet." else "")
                     200 -> {
                         val bytes = ByteArrayOutputStream()
                         connection.inputStream.use { input ->
@@ -60,11 +60,11 @@ object UpdateService {
                         require(UpdatePolicy.validMetadata(json.getString("packageName"),
                             json.getString("channel"), update.versionCode, update.versionName,
                             update.minSdk, update.apkUrl, update.sha256) &&
-                            context.packageName == UpdatePolicy.PACKAGE) { "Invalid HAM update information." }
+                            context.packageName == UpdatePolicy.PACKAGE) { "Invalid ${BuildConfig.APP_NAME} update information." }
                         if (!UpdatePolicy.compatibleAndroid(update.minSdk, Build.VERSION.SDK_INT))
                             return@withContext UpdateCheckResult(if (manual) "This update needs a newer Android version." else "")
-                        if (update.versionCode <= BuildConfig.VERSION_CODE) UpdateCheckResult("HAM is up to date.")
-                        else UpdateCheckResult("HAM ${update.versionName} is available.", update)
+                        if (update.versionCode <= BuildConfig.VERSION_CODE) UpdateCheckResult("${BuildConfig.APP_NAME} is up to date.")
+                        else UpdateCheckResult("${BuildConfig.APP_NAME} ${update.versionName} is available.", update)
                     }
                     else -> throw IllegalStateException("Update check returned ${connection.responseCode}.")
                 }
@@ -93,7 +93,7 @@ object UpdateService {
             require(UpdatePolicy.validApkUrl(update.apkUrl) && UpdatePolicy.validSha256(update.sha256)) {
                 "The update address or checksum is invalid."
             }
-            require(update.versionCode > BuildConfig.VERSION_CODE) { "This update is not newer than HAM." }
+            require(update.versionCode > BuildConfig.VERSION_CODE) { "This update is not newer than ${BuildConfig.APP_NAME}." }
             require(UpdatePolicy.compatibleAndroid(update.minSdk, Build.VERSION.SDK_INT)) { "This update needs a newer Android version." }
             val folder = File(context.cacheDir, "updates")
             require(folder.isDirectory || folder.mkdirs()) { "Could not prepare the update folder." }
@@ -199,7 +199,7 @@ object UpdateService {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
         return Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
             setDataAndType(uri, APK_MIME)
-            clipData = ClipData.newRawUri("HAM update", uri)
+            clipData = ClipData.newRawUri("${BuildConfig.APP_NAME} update", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
@@ -235,7 +235,7 @@ object UpdateService {
         val oldSigner = signer(installed)
         val newSigner = signer(candidate)
         require(UpdatePolicy.sameSigner(oldSigner, newSigner)) {
-            "The update is not signed by HAM's installed signing identity."
+            "The update is not signed by ${BuildConfig.APP_NAME}'s installed signing identity."
         }
     }
 

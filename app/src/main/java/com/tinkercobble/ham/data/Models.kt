@@ -1,5 +1,6 @@
 package com.tinkercobble.ham.data
 
+import com.tinkercobble.ham.BuildConfig
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -14,9 +15,16 @@ data class CalendarSource(val id: String, val name: String, val features: Int,
     val provider: CalendarProviderKind = CalendarProviderKind.HOME_ASSISTANT,
     val identityFingerprint: String? = null,
     val logicalIdentity: String? = null) {
+    // Older cached calendars use the stored source label when reconciling identity.
+    val displaySource: String get() = if (provider == CalendarProviderKind.ANDROID && source == LOCAL_ANDROID_SOURCE)
+        "${BuildConfig.APP_NAME} local · this device" else source
     val canCreate get() = features and 1 != 0
     val canUpdate get() = features and 4 != 0
     val canDelete get() = features and 2 != 0
+
+    companion object {
+        internal const val LOCAL_ANDROID_SOURCE = "HAM local · this device"
+    }
 }
 
 data class TodoEntry(val listName: String, val summary: String, val due: String?, val uid: String?)

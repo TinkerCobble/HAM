@@ -1,5 +1,6 @@
 package com.tinkercobble.ham.data
 
+import com.tinkercobble.ham.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -43,7 +44,7 @@ object PortableLocalBackup {
 
     fun decrypt(file: ByteArray, password: CharArray): LocalBackupContent {
         require(file.size in (magic.size + saltSize + ivSize + 17)..maxFileSize &&
-            file.copyOfRange(0, magic.size).contentEquals(magic)) { "This is not a supported HAM local backup" }
+            file.copyOfRange(0, magic.size).contentEquals(magic)) { "This is not a supported ${BuildConfig.APP_NAME} local backup" }
         val salt = file.copyOfRange(magic.size, magic.size + saltSize)
         val iv = file.copyOfRange(magic.size + saltSize, magic.size + saltSize + ivSize)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")

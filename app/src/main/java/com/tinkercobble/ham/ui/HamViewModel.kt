@@ -1,5 +1,6 @@
 package com.tinkercobble.ham.ui
 
+import com.tinkercobble.ham.BuildConfig
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -482,7 +483,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
             refresh()
             done()
         } catch (e: Exception) { icsMessage.value = if (e.message == "Unsupported calendar recurrence")
-            "This ICS feed has recurrence HAM cannot safely show yet" else
+            "This ICS feed has recurrence ${BuildConfig.APP_NAME} cannot safely show yet" else
             "Could not verify the HTTPS ICS feed. Check its address and access details." }
         finally { icsBusy.value = false }
     }
@@ -546,7 +547,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
                 result.networkFailure -> "Could not check Home Assistant. No request was resent."
                 result.conflicts > 0 -> "Calendar access or the saved request changed. Review this conflict."
                 result.confirmed > 0 -> "Home Assistant confirmed this change."
-                result.awaitingExact > 0 -> "One exact event is on the server. HAM cannot prove which request created it; do not retry."
+                result.awaitingExact > 0 -> "One exact event is on the server. ${BuildConfig.APP_NAME} cannot prove which request created it; do not retry."
                 result.awaitingSimilar > 0 -> "A similar event is on the server. Review it in Home Assistant; do not retry yet."
                 result.awaitingAbsent > 0 -> "No matching event appeared in the current server read. The earlier send is unconfirmed; review before retrying."
                 else -> "The server result is still uncertain. No request was resent."
@@ -618,7 +619,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
                 result.conflicts > 0 -> "Calendar event or sign-in changed; the reviewed change was not sent"
                 result.networkFailure -> "Could not reach Home Assistant; the reviewed change remains pending"
                 haPending.value.any { it.id == id && it.state == HaPendingState.AWAITING_CONFIRMATION } ->
-                    "The reviewed request is still uncertain; HAM will not automatically resend it"
+                    "The reviewed request is still uncertain; ${BuildConfig.APP_NAME} will not automatically resend it"
                 else -> "This Home Assistant change is no longer awaiting review"
             }
             if (result.confirmed > 0) refresh()
@@ -1244,7 +1245,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
             }
             val local = withContext(Dispatchers.IO) { androidProvider.createLocalCalendar() }
             hamLocalCalendarId.value = local.id
-            message.value = "HAM local calendar is ready. Select it in Manage calendars to show events."
+            message.value = "${BuildConfig.APP_NAME} local calendar is ready. Select it in Manage calendars to show events."
             refresh()
         } catch (e: Exception) { message.value = e.message ?: "Could not create the local calendar" }
         finally { loading.value = false }
@@ -1252,14 +1253,14 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
     fun removeEmptyLocalCalendar() = viewModelScope.launch {
         loading.value = true
         try {
-            val id = hamLocalCalendarId.value ?: error("No HAM local calendar is available")
+            val id = hamLocalCalendarId.value ?: error("No ${BuildConfig.APP_NAME} local calendar is available")
             val source = calendars.value.singleOrNull { it.id == id }
                 ?: error("Refresh Android calendars before removing the local calendar")
             withContext(Dispatchers.IO) { androidProvider.removeEmptyLocalCalendar(source) }
             hamLocalCalendarId.value = null
-            message.value = "Empty HAM local calendar removed from this device"
+            message.value = "Empty ${BuildConfig.APP_NAME} local calendar removed from this device"
             refresh()
-        } catch (e: Exception) { message.value = e.message ?: "Could not remove the HAM local calendar" }
+        } catch (e: Exception) { message.value = e.message ?: "Could not remove the ${BuildConfig.APP_NAME} local calendar" }
         finally { loading.value = false }
     }
     fun disableAndroidCalendars() {
@@ -1361,7 +1362,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
         calendarPreferences.value = result.preferences
         calendarView.value = result.preferences.view
         message.value = if (result.hasPendingDraft)
-            "Settings copied. Finish the pending screenshot draft in the previous HAM app before removing it. Sign in to Home Assistant here."
+            "Settings copied. Finish the pending screenshot draft in the previous HAM DEV app before removing it. Sign in to Home Assistant here."
         else "Calendar settings copied. Sign in to Home Assistant here; the previous app remains installed."
         return result.hasPendingDraft
     }
@@ -1408,6 +1409,24 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
     fun enterToday() {
         activeAgenda.value = "Today"
         today()
+    }
+    fun enterDay(day: LocalDate) {
+        activeAgenda.value = "Today"
+        navigationDirection.intValue = 0
+        selectedDate.value = day
+        dayBrowsing.value = day != actualToday.value
+        savePosition()
+        if (loadedRange.value?.contains(day) != true || loading.value) refresh()
+    }
+    fun resumeCalendar() {
+        if (activeAgenda.value == "Calendar") return
+        activeAgenda.value = "Calendar"
+        navigationDirection.intValue = 0
+        savePosition()
+        val displayed = calendarDataRange()
+        val loaded = loadedRange.value
+        if (loading.value || loaded == null || !loaded.contains(displayed.start) ||
+            !loaded.contains(displayed.endExclusive.minusDays(1))) refresh()
     }
     fun calendarRange() = calendarView.value.range(calendarAnchor.value)
     fun calendarDataRange(): DateRange = if (calendarView.value == CalendarView.MONTH)
@@ -1987,8 +2006,8 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
         message.value = when (state) {
             null -> "Event created on calendar"
             DavPendingState.QUEUED -> if (offline.value) "Event saved on this device; turn off Offline to sync" else
-                "Event saved on this device; HAM will retry, or sync in Settings"
-            DavPendingState.CONFLICT -> "HAM could not safely confirm this calendar create; review it in Settings"
+                "Event saved on this device; ${BuildConfig.APP_NAME} will retry, or sync in Settings"
+            DavPendingState.CONFLICT -> "${BuildConfig.APP_NAME} could not safely confirm this calendar create; review it in Settings"
         }
         return state == null
     }
@@ -2037,10 +2056,10 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
         message.value = when (state) {
             null -> "Home Assistant confirmed the new event"
             HaPendingState.QUEUED -> if (offline.value) "Event saved on this device; turn off Offline to sync" else
-                "Event saved on this device; HAM will sync it when connected"
+                "Event saved on this device; ${BuildConfig.APP_NAME} will sync it when connected"
             HaPendingState.ACCEPTED -> "Home Assistant accepted creation; calendar confirmation is pending"
             HaPendingState.AWAITING_CONFIRMATION ->
-                "Creation result is uncertain; HAM will not resend without your review"
+                "Creation result is uncertain; ${BuildConfig.APP_NAME} will not resend without your review"
             HaPendingState.CONFLICT -> "A matching event or sign-in changed; review the pending creation in Settings"
         }
         return state == null
@@ -2158,7 +2177,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 CalendarProviderKind.CALDAV -> createDav(source, date, title, true, repeat = repeat,
                     description = description, location = location)
-                CalendarProviderKind.HOME_ASSISTANT -> error("This Home Assistant calendar does not offer series creation in HAM")
+                CalendarProviderKind.HOME_ASSISTANT -> error("This Home Assistant calendar does not offer series creation in ${BuildConfig.APP_NAME}")
                 CalendarProviderKind.ICS -> error("ICS subscriptions are read-only")
             }
             setCalendarPreferences(calendarPreferences.value.used(calendarId))
@@ -2199,7 +2218,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
                     createDav(source, date, title, false, startText, endText, repeat,
                         description, location)
                 }
-                CalendarProviderKind.HOME_ASSISTANT -> error("This Home Assistant calendar does not offer series creation in HAM")
+                CalendarProviderKind.HOME_ASSISTANT -> error("This Home Assistant calendar does not offer series creation in ${BuildConfig.APP_NAME}")
                 CalendarProviderKind.ICS -> error("ICS subscriptions are read-only")
             }
             setCalendarPreferences(calendarPreferences.value.used(calendarId))
@@ -2245,10 +2264,10 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
         message.value = when (state) {
             null -> "Home Assistant change confirmed"
             HaPendingState.QUEUED -> if (offline.value) "Change saved on this device; turn off Offline to sync" else
-                "Change saved on this device; HAM will retry when connected"
+                "Change saved on this device; ${BuildConfig.APP_NAME} will retry when connected"
             HaPendingState.ACCEPTED -> "Home Assistant accepted the change; calendar confirmation is pending"
             HaPendingState.AWAITING_CONFIRMATION ->
-                "Home Assistant response is uncertain; HAM will not resend without your review"
+                "Home Assistant response is uncertain; ${BuildConfig.APP_NAME} will not resend without your review"
             HaPendingState.CONFLICT -> "Calendar item or sign-in changed; review the pending change in Settings"
         }
         return state == null
@@ -2360,7 +2379,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
         message.value = when (state) {
             null -> "Event updated on calendar"
             DavPendingState.QUEUED -> if (offline.value) "Change saved on this device; turn off Offline to sync" else
-                "Change saved on this device; HAM will retry, or sync in Settings"
+                "Change saved on this device; ${BuildConfig.APP_NAME} will retry, or sync in Settings"
             DavPendingState.CONFLICT -> "Calendar server reported a conflict; review pending changes in Settings"
         }
         return state == null
@@ -2560,7 +2579,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
             message.value = when (state) {
                 null -> "Event removed from calendar"
                 DavPendingState.QUEUED -> if (offline.value) "Removal saved on this device; turn off Offline to sync" else
-                    "Removal saved on this device; HAM will retry, or sync in Settings"
+                    "Removal saved on this device; ${BuildConfig.APP_NAME} will retry, or sync in Settings"
                 DavPendingState.CONFLICT -> "Calendar server reported a conflict; review pending changes in Settings"
             }
             done()

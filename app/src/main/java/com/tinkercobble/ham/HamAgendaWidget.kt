@@ -67,7 +67,7 @@ class HamAgendaWidget : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(context, 0, open,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             val count = when {
-                agenda == null -> "Open HAM to load your agenda"
+                agenda == null -> "Open ${BuildConfig.APP_NAME} to load your agenda"
                 agenda.total == 0 -> "No selected events today"
                 else -> "${agenda.total} ${if (agenda.total == 1) "event" else "events"} today · ${agenda.allDay} all-day"
             }
@@ -100,7 +100,7 @@ class HamAgendaWidget : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(context)
             manager.getAppWidgetIds(ComponentName(context, HamAgendaWidget::class.java)).forEach { id ->
                 val views = RemoteViews(context.packageName, R.layout.ham_agenda_widget)
-                views.setTextViewText(R.id.widget_count, "Open HAM to view your agenda")
+                views.setTextViewText(R.id.widget_count, "Open ${BuildConfig.APP_NAME} to view your agenda")
                 listOf(R.id.widget_event_1, R.id.widget_event_2, R.id.widget_event_3).forEach { viewId ->
                     views.setViewVisibility(viewId, View.GONE)
                 }

@@ -14,9 +14,9 @@ class LegacyMigration(private val context: Context) {
 
     fun importSettings(): LegacyMigrationResult {
         val cursor = context.contentResolver.query(uri, arrayOf("payload"), null, null, null)
-            ?: error("The previous HAM installation is not ready to transfer settings")
+            ?: error("The previous HAM DEV installation is not ready to transfer settings")
         val payload = cursor.use {
-            require(it.moveToFirst()) { "The previous HAM installation has no settings to transfer" }
+            require(it.moveToFirst()) { "The previous HAM DEV installation has no settings to transfer" }
             it.getString(it.getColumnIndexOrThrow("payload"))
         }
         val value = JSONObject(payload)

@@ -1,5 +1,6 @@
 package com.tinkercobble.ham.data
 
+import com.tinkercobble.ham.BuildConfig
 import net.fortuna.ical4j.data.CalendarBuilder
 import net.fortuna.ical4j.model.Property
 import net.fortuna.ical4j.model.component.VEvent
@@ -169,7 +170,7 @@ object IcsSingleEventImport {
         val endText = end.format(time)
         val exact = TimedEventTime.parse(start.toLocalDate(), startText, endText, zone)
         require(exact.start.toInstant() == startInstant && exact.end.toInstant() == endInstant) {
-            "This event needs a time or precision HAM cannot preserve"
+            "This event needs a time or precision ${BuildConfig.APP_NAME} cannot preserve"
         }
         return IcsImportDraft(start.toLocalDate(), title, false, startText, endText,
             details.description, details.location)
