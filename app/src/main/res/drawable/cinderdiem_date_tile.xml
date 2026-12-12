@@ -1,0 +1,12 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp" android:height="64dp"
+    android:viewportWidth="64" android:viewportHeight="64">
+    <path android:fillColor="@color/ember_icon_charcoal"
+        android:pathData="M12,0 H52 A12,12 0,0 1,64 12 V52 A12,12 0,0 1,52 64 H12 A12,12 0,0 1,0 52 V12 A12,12 0,0 1,12 0 Z" />
+    <path android:fillColor="@color/ember_icon_header"
+        android:pathData="M5,29 V16 A8,8 0,0 1,13 8 H51 A8,8 0,0 1,59 16 V29 Z" />
+    <path android:strokeColor="@color/ember_icon_outline" android:strokeWidth="2"
+        android:pathData="M13,8 H51 A8,8 0,0 1,59 16 V51 A8,8 0,0 1,51 59 H13 A8,8 0,0 1,5 51 V16 A8,8 0,0 1,13 8 Z M5,29 H59" />
+    <path android:strokeColor="@color/ember_icon_binding" android:strokeWidth="3.5"
+        android:strokeLineCap="round" android:pathData="M19,5 V12 M45,5 V12" />
+</vector>

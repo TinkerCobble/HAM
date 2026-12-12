@@ -60,8 +60,14 @@ def check() -> list[str]:
     build = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
     if 'applicationId = "com.tinkercobble.ham"' not in build or 'productFlavors' in build:
         errors.append("Canonical package or single-variant build changed")
+    links = (APP / "java/com/tinkercobble/ham/PublisherLinks.kt").read_text(encoding="utf-8")
+    product_identity = all(declaration in links for declaration in (
+        'const val HOST = "tinkercobble.com"', 'const val HOME = "https://$HOST/"',
+        'const val PRODUCT = "${HOME}ham/"',
+    ))
     policy = (APP / "java/com/tinkercobble/ham/updates/UpdatePolicy.kt").read_text(encoding="utf-8")
-    if 'https://tinkercobble.com/ham/update.json' not in policy or 'const val CHANNEL = "ham"' not in policy:
+    if not (product_identity and 'const val UPDATE_FEED = "${PRODUCT}update.json"' in links and
+            'const val FEED_URL = PublisherLinks.UPDATE_FEED' in policy and 'const val CHANNEL = "ham"' in policy):
         errors.append("Single-track update feed changed")
     if 'cz.adaptech.tesseract4android:tesseract4android:4.9.0' not in build:
         errors.append("Pinned on-device OCR dependency missing or changed")
@@ -90,7 +96,9 @@ def check() -> list[str]:
     session = (APP / "java/com/tinkercobble/ham/auth/SecureSession.kt").read_text(encoding="utf-8")
     login = (APP / "java/com/tinkercobble/ham/HomeAssistantLoginActivity.kt").read_text(encoding="utf-8")
     for label, okay in {
-        "application-specific OAuth identity": 'https://tinkercobble.com/ham/' in callback,
+        "application-specific OAuth identity": (product_identity and
+            'const val CLIENT_ID = PublisherLinks.PRODUCT' in callback and
+            'const val LEGACY_CLIENT_ID = PublisherLinks.HOME' in callback),
         "OAuth state validation": 'expectedState' in callback and 'params.count { it.first == "state" } == 1' in callback,
         "no REST bearer redirect": 'instanceFollowRedirects = false' in client,
         "no WebSocket bearer redirect": 'followRedirects(false).followSslRedirects(false)' in client,
@@ -113,7 +121,7 @@ def check_public() -> list[str]:
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "HAM-privacy-check"}), timeout=15) as response:
                 html = response.read().decode("utf-8")
-                if response.status != 200 or "HAM" not in html or "mailto:" not in html:
+                if response.status != 200 or not re.search(r"\b(?:CinderDiem|HAM)\b", html) or "mailto:" not in html:
                     errors.append(f"Public legal page incomplete: {url}")
         except (urllib.error.URLError, TimeoutError, UnicodeError) as exc:
             errors.append(f"Public legal page unavailable: {url} ({type(exc).__name__})")

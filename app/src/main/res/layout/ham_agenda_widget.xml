@@ -7,11 +7,11 @@
     android:padding="14dp"
     android:background="@drawable/ham_widget_background">
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="HAM · Cached agenda" android:textColor="#FFFFFF"
+        android:text="@string/widget_cached_agenda" android:textColor="#FFFFFF"
         android:textSize="16sp" android:textStyle="bold" />
     <TextView android:id="@+id/widget_count" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:layout_marginTop="6dp"
-        android:text="Open HAM to load your agenda" android:textColor="#FFFFFF" android:textSize="14sp" />
+        android:text="@string/widget_open_agenda" android:textColor="#FFFFFF" android:textSize="14sp" />
     <TextView android:id="@+id/widget_event_1" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:layout_marginTop="6dp"
         android:maxLines="1" android:ellipsize="end" android:textColor="#FFFFFF" android:textSize="12sp"

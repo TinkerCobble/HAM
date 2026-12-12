@@ -134,7 +134,7 @@ internal fun CalendarVisibilityPane(
                             Column(Modifier.weight(1f)) {
                                 Text(source.name, style = MaterialTheme.typography.bodyMedium)
                                 if (duplicates.getValue(source.name) > 1) {
-                                    Text(source.source, style = MaterialTheme.typography.labelSmall,
+                                    Text(source.displaySource, style = MaterialTheme.typography.labelSmall,
                                         color = scheme.onSurfaceVariant)
                                 }
                             }
@@ -149,7 +149,7 @@ internal fun CalendarVisibilityPane(
 }
 
 @Composable
-internal fun MonthGrid(model: HamViewModel) {
+internal fun MonthGrid(model: HamViewModel, onDayClick: (LocalDate) -> Unit) {
     val range = model.calendarRange()
     val locale = LocalConfiguration.current.locales[0]
     val firstDay = model.weekStart.value.firstDay(locale)
@@ -184,7 +184,7 @@ internal fun MonthGrid(model: HamViewModel) {
                             .map { it.first() } else emptyList(),
                     )
                 }
-                MonthWeek(days, dateFormat, roomy, { model.selectMonthDay(it) }) { event ->
+                MonthWeek(days, dateFormat, roomy, onDayClick) { event ->
                     calendarColor(model, event.calendarId, sources[event.calendarId]?.haColor)
                 }
             }

@@ -1,4 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="ham_widget_description">Selected cached agenda. Event details are off until enabled in HAM settings.</string>
+    <string name="brand_former_name">CinderDiem — formerly HAM</string>
+    <string name="brand_tagline">Seize the day before sunlight fades.</string>
+    <string name="brand_privacy_tagline">Your Time. Your Agenda. Your Privacy.</string>
+    <string name="brand_description">A private, personal, offline-first calendar, agenda, reminder, and home scheduling application.</string>
+    <string name="brand_publisher">A CinderCat app, published and distributed by TinkerCobble.</string>
+    <string name="ham_widget_description">Selected cached agenda. Enable event details in the app’s settings.</string>
+    <string name="widget_cached_agenda">Cached agenda</string>
+    <string name="widget_open_agenda">Open the app to load your agenda</string>
+    <string name="date_icon_name">CinderDiem Date Icon</string>
+    <string name="date_icon_description">Local weekday and date. Tap to open CinderDiem.</string>
+    <string name="date_icon_add">Add Date Icon to Home Screen</string>
+    <string name="date_icon_pin_confirm">Confirm the date icon in your launcher.</string>
+    <string name="date_icon_pin_manual">Open your launcher’s Widgets list and choose CinderDiem Date Icon.</string>
 </resources>

@@ -18,7 +18,7 @@
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@style/AppTheme">
         <receiver android:name=".LocalReminderReceiver" android:exported="false" />
         <receiver android:name=".updates.UpdateInstallReceiver" android:exported="false" />
         <receiver android:name=".LocalReminderRestoreReceiver" android:exported="false">
@@ -49,11 +49,17 @@
                 android:resource="@xml/photo_import_paths" />
         </provider>
         <activity android:name=".HomeAssistantLoginActivity" android:exported="false" />
-        <receiver android:name=".HamAgendaWidget" android:exported="false" android:label="HAM agenda">
+        <receiver android:name=".HamAgendaWidget" android:exported="false" android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/ham_agenda_widget" />
+        </receiver>
+        <receiver android:name=".DateIconWidget" android:exported="false" android:label="@string/date_icon_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/cinderdiem_date_widget" />
         </receiver>
         <activity
             android:name=".MainActivity"

@@ -51,7 +51,7 @@ class LocalRemindersInstrumentedTest {
             assertFalse(store.list().any { it.id == record.id })
             assertTrue(context.getSystemService(NotificationManager::class.java).activeNotifications
                 .any { it.id == record.id.hashCode() &&
-                    it.notification.extras.getString("android.title") == "HAM calendar reminder" })
+                    it.notification.extras.getString("android.title") == "${BuildConfig.APP_NAME} calendar reminder" })
         } finally {
             LocalReminderAlarms(context).cancel(record)
             runCatching { store.remove(record.id) }
@@ -135,9 +135,12 @@ class LocalRemindersInstrumentedTest {
             notificationId = record.id.hashCode()
             LocalReminderAlarms(context).reschedule()
             assertFalse(store.list().any { it.id == record.id })
-            assertTrue(context.getSystemService(NotificationManager::class.java).activeNotifications
+            val manager = context.getSystemService(NotificationManager::class.java)
+            assertEquals("${BuildConfig.APP_NAME} local calendar reminders",
+                manager.getNotificationChannel(LocalReminderAlarms.CHANNEL).name.toString())
+            assertTrue(manager.activeNotifications
                 .any { it.id == record.id.hashCode() &&
-                    it.notification.extras.getString("android.title") == "HAM calendar reminder" })
+                    it.notification.extras.getString("android.title") == "${BuildConfig.APP_NAME} calendar reminder" })
             id = null
         } finally {
             id?.let { runCatching { store.remove(it) } }

@@ -67,7 +67,7 @@ class PinnedRemindersInstrumentedTest {
             assertEquals(event.summary, notification.extras.getString("android.title"))
             assertTrue(notification.extras.getCharSequence("android.bigText").toString()
                 .contains(event.location))
-            assertEquals("HAM reminder", notification.publicVersion.extras.getString("android.title"))
+            assertEquals("${BuildConfig.APP_NAME} reminder", notification.publicVersion.extras.getString("android.title"))
             LocalReminderReceiver().onReceive(context, intent)
             assertEquals(1, manager.activeNotifications.count { it.id == record.id.hashCode() })
             manager.cancel(record.id.hashCode())

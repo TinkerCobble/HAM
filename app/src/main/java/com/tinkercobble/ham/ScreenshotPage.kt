@@ -395,7 +395,7 @@ private fun ScreenshotReview(model: HamViewModel, uri: Uri?, onCancel: () -> Uni
         }
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         if (writeAttempted) {
-            Text("Save needs review. Your draft is retained; HAM will not automatically submit it again.")
+            Text("Save needs review. Your draft is retained; ${BuildConfig.APP_NAME} will not automatically submit it again.")
             TextButton(onClick = { reviewRetry = true }, enabled = !working) { Text("I checked the save result") }
         }
         if (keepImage || selectedCalendar?.provider == CalendarProviderKind.HOME_ASSISTANT || writeAttempted) {
@@ -407,7 +407,7 @@ private fun ScreenshotReview(model: HamViewModel, uri: Uri?, onCancel: () -> Uni
     }
     if (confirmReplacement) AlertDialog(onDismissRequest = { confirmReplacement = false },
         title = { Text("Replace the previous draft?") },
-        text = { Text("HAM will replace the unfinished draft after it reads your new image.") },
+        text = { Text("${BuildConfig.APP_NAME} will replace the unfinished draft after it reads your new image.") },
         confirmButton = { TextButton(onClick = {
             confirmReplacement = false
             readImage(previousDraft)
@@ -416,7 +416,7 @@ private fun ScreenshotReview(model: HamViewModel, uri: Uri?, onCancel: () -> Uni
     if (chooser) CalendarPicker(model, onDismiss = { chooser = false }) { calendarId = it; chooser = false }
     if (reviewRetry) AlertDialog(onDismissRequest = { reviewRetry = false },
         title = { Text("Review before retrying") },
-        text = { Text("Check the destination calendar and HAM's pending changes in Settings. Retry only if this event is absent and no pending request will create it. An uncertain save may already have succeeded.") },
+        text = { Text("Check the destination calendar and ${BuildConfig.APP_NAME}'s pending changes in Settings. Retry only if this event is absent and no pending request will create it. An uncertain save may already have succeeded.") },
         confirmButton = { TextButton(onClick = {
             writeAttempted = false
             persist(false)

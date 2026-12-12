@@ -1,5 +1,6 @@
 package com.tinkercobble.ham.ui
 
+import com.tinkercobble.ham.BuildConfig
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -84,7 +85,7 @@ fun PreferenceSyncPage(offline: Boolean, sources: List<CalendarSource>,
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TextButton(onClick = onBack) { Text("‹ Settings") }
         Text("Calendar Settings Sync", style = MaterialTheme.typography.headlineMedium)
-        Text("Optional: pair with a sync service you control. HAM has no built-in sync account. " +
+        Text("Optional: pair with a sync service you control. ${BuildConfig.APP_NAME} has no built-in sync account. " +
             "Week start, calendar view, saved groups and ordering sync after pairing. Approved calendar visibility, favorites, colors, mirror display choices and Quick Add destination also sync. Appointments and sign-ins stay with their providers.",
             style = MaterialTheme.typography.bodySmall)
         if (offline) Text("Offline is on. Pairing and device checks are paused.")
@@ -146,7 +147,7 @@ fun PreferenceSyncPage(offline: Boolean, sources: List<CalendarSource>,
             OutlinedTextField(replacementAddress, { replacementAddress = it.take(256) },
                 label = { Text("New HTTPS sync address") },
                 modifier = Modifier.fillMaxWidth(), singleLine = true)
-            Text("Use this when your service moves to your private network. HAM checks the existing " +
+            Text("Use this when your service moves to your private network. ${BuildConfig.APP_NAME} checks the existing " +
                 "certificate and your device authorization before saving the address.",
                 style = MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick = { launchAction {
@@ -164,7 +165,7 @@ fun PreferenceSyncPage(offline: Boolean, sources: List<CalendarSource>,
             } }, enabled = !offline && !busy && replacementAddress.isNotBlank()) {
                 Text("Verify and use new address")
             }
-            Text("Shared choices sync when changed and when HAM opens. Each calendar needs an exact source approval on this device before its choices can sync.",
+            Text("Shared choices sync when changed and when ${BuildConfig.APP_NAME} opens. Each calendar needs an exact source approval on this device before its choices can sync.",
                 style = MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick = onSync, enabled = !offline && !busy && !syncBusy) {
                 Text("Sync display settings now")
@@ -266,7 +267,7 @@ fun PreferenceSyncPage(offline: Boolean, sources: List<CalendarSource>,
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {
                         Text(source.name)
-                        Text(source.provider.name.replace('_', ' ') + " · " + source.source,
+                        Text(source.provider.name.replace('_', ' ') + " · " + source.displaySource,
                             style = MaterialTheme.typography.bodySmall)
                     }
                     TextButton(onClick = {

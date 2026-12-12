@@ -1,0 +1,3 @@
+Home Agenda Manager is now CinderDiem, a CinderCat app published by TinkerCobble. Install this update over the canonical app. Your existing calendars, reminders, and preferences stay in place.
+
+Tap a calendar day for date-specific actions. Quick Add returns to the calendar after an accepted save.

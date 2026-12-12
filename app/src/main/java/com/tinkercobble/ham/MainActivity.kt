@@ -58,6 +58,8 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -73,6 +75,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -103,6 +106,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -174,6 +178,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
@@ -251,7 +256,12 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
     val context = LocalContext.current
     val activity = context as ComponentActivity
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
     var page by remember { mutableStateOf(if (model.hasAgendaSource) "Calendar" else "Settings") }
+    var dayOptions by remember { mutableStateOf<LocalDate?>(null) }
+    var exportDay by remember { mutableStateOf<LocalDate?>(null) }
+    var quickAddDate by remember { mutableStateOf<LocalDate?>(null) }
+    var quickAddSlot by remember { mutableStateOf<Pair<String, String>?>(null) }
     val pageHistory = remember { mutableStateListOf<String>() }
     fun showPage(destination: String) {
         if (destination != page) {
@@ -261,7 +271,14 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
         }
     }
     fun goBack() {
-        if (pageHistory.isNotEmpty()) page = pageHistory.removeAt(pageHistory.lastIndex)
+        if (pageHistory.isNotEmpty()) {
+            if (page == "Quick Add") {
+                quickAddDate = null
+                quickAddSlot = null
+            }
+            page = pageHistory.removeAt(pageHistory.lastIndex)
+            if (page == "Calendar") model.resumeCalendar()
+        }
     }
     BackHandler(pageHistory.isNotEmpty()) { goBack() }
     LaunchedEffect(model.message.value) {
@@ -271,7 +288,6 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
             if (model.message.value == notice) model.message.value = ""
         }
     }
-    var quickAddSlot by remember { mutableStateOf<Pair<String, String>?>(null) }
     var eventCopy by remember { mutableStateOf<EventCopyRequest?>(null) }
     var screenshotUri by remember { mutableStateOf<Uri?>(null) }
     var photoImportUri by remember { mutableStateOf<Uri?>(null) }
@@ -444,10 +460,10 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                 }
                 Box(Modifier.size(48.dp).clickable(onClickLabel = "Go to today") { navigate("Today") },
                     contentAlignment = Alignment.Center) {
-                    Image(painterResource(R.mipmap.ic_launcher_foreground), contentDescription = "Go to today", modifier = Modifier.size(38.dp))
+                    Image(painterResource(R.drawable.cinderdiem_date_tile), contentDescription = "Go to today", modifier = Modifier.size(38.dp))
                 }
                 Column(Modifier.weight(1f)) {
-                    Text("Home Agenda Manager", style = MaterialTheme.typography.titleSmall,
+                    Text("${BuildConfig.APP_NAME}", style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(model.actualToday.value.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy")),
                         style = MaterialTheme.typography.labelSmall, maxLines = 1)
@@ -503,17 +519,38 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                     Text("Import from image")
                                 }
                             } else when (page) {
-                                "Today" -> TodayPage(model, ::openCalendars, ::openSetup) { eventCopy = it; showPage("Quick Add") }
+                                "Today" -> TodayPage(model, ::openCalendars, ::openSetup,
+                                    onExport = { exportDay = it }) { eventCopy = it; showPage("Quick Add") }
                                 "Calendar" -> CalendarPage(model, calendarScroll, ::openCalendars,
                                     onCopy = { eventCopy = it; showPage("Quick Add") },
+                                    onDayClick = {
+                                        if (model.calendarView.value == CalendarView.MONTH &&
+                                            model.calendarRange().contains(it)) model.selectMonthDay(it)
+                                        dayOptions = it
+                                    },
                                     focusEvent = focusExistingEvent,
                                     onFocusConsumed = { focusExistingEvent = null })
-                                "Quick Add" -> QuickAddPage(model, quickAddSlot, { quickAddSlot = null },
+                                "Quick Add" -> QuickAddPage(model, quickAddDate, quickAddSlot, {
+                                    quickAddDate = null
+                                    quickAddSlot = null
+                                },
                                     eventCopy, { eventCopy = null }, onScreenshot = {
                                     photoImportUri = null; showPage("Image Action")
                                     }, onResume = { screenshotUri = null; showPage("Screenshot") },
 
-                                    onAddCalendar = ::openSetup, onOpenExisting = { event ->
+                                    onAddCalendar = ::openSetup, onSaved = { date, detail, notice ->
+                                        if (model.message.value == detail) model.message.value = ""
+                                        if (page == "Quick Add") {
+                                            model.selectedDate.value = date
+                                            model.calendarAnchor.value = date
+                                            model.selectMonthDay(date)
+                                            if (model.activeAgenda.value != "Calendar") model.enterCalendar()
+                                            pageHistory.removeAll { it == "Quick Add" }
+                                            if (pageHistory.lastOrNull() == "Calendar") goBack()
+                                            else page = "Calendar"
+                                        }
+                                        scope.launch { snackbar.showSnackbar(notice) }
+                                    }, onOpenExisting = { event ->
                                         model.calendars.value.firstOrNull { it.id == event.calendarId }?.let { source ->
                                             if (!model.isCalendarVisible(source)) model.setCalendarVisible(source, true)
                                         }
@@ -524,6 +561,7 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                         navigate("Calendar")
                                     })
                                 "Find Time" -> FindTimePage(model) { start, end ->
+                                    quickAddDate = model.selectedDate.value
                                     quickAddSlot = start to end
                                     showPage("Quick Add")
                                 }
@@ -585,6 +623,7 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                 })
                             }
                         }
+                        SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
                     }
                     if (!wide) Surface(tonalElevation = 3.dp) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
@@ -600,11 +639,36 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
             }
         }
     }
+    dayOptions?.let { day ->
+        CalendarDayOptions(day, canExport = IcsDayExport.events(model.visibleEvents, day).isNotEmpty(),
+            onDismiss = { dayOptions = null },
+            onAdd = {
+                dayOptions = null
+                quickAddDate = day
+                showPage("Quick Add")
+            },
+            onView = {
+                dayOptions = null
+                model.enterDay(day)
+                showPage("Today")
+            },
+            onFindTime = {
+                dayOptions = null
+                model.enterDay(day)
+                showPage("Find Time")
+            },
+            onExport = {
+                dayOptions = null
+                exportDay = day
+            })
+    }
+    DayExportDialog(exportDay, model.visibleEvents, onDismiss = { exportDay = null },
+        onError = { scope.launch { snackbar.showSnackbar(it) } })
     availableUpdate?.let { update ->
         if (showUpdatePrompt) AlertDialog(onDismissRequest = {
             updateSession.dismiss(update.versionCode); UpdateService.later(context, update)
             showUpdatePrompt = false; availableUpdate = null
-        }, title = { Text("HAM Update Available") },
+        }, title = { Text("${BuildConfig.APP_NAME} Update Available") },
             text = { Text("Installed ${BuildConfig.VERSION_NAME} · Available ${update.versionName}" +
                 update.releaseNotes.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()) },
             confirmButton = { Button(onClick = { showUpdatePrompt = false; beginDownload(update) }) { Text("Update now") } },
@@ -613,12 +677,12 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                 showUpdatePrompt = false; availableUpdate = null
             }) { Text("Later") } })
     }
-    if (downloadingUpdate) AlertDialog(onDismissRequest = {}, title = { Text("Downloading HAM update") },
+    if (downloadingUpdate) AlertDialog(onDismissRequest = {}, title = { Text("Downloading ${BuildConfig.APP_NAME} update") },
         text = { Text(if (updateProgress > 0) "Downloading… $updateProgress%" else "Downloading…") },
         confirmButton = { TextButton(onClick = { downloadJob?.cancel() }) { Text("Cancel") } })
     if (permissionNeeded) AlertDialog(onDismissRequest = { permissionNeeded = false },
-        title = { Text("Allow HAM updates") },
-        text = { Text("Allow HAM to install this verified update in Android settings.") },
+        title = { Text("Allow ${BuildConfig.APP_NAME} updates") },
+        text = { Text("Allow ${BuildConfig.APP_NAME} to install this verified update in Android settings.") },
         confirmButton = { Button(onClick = {
             permissionNeeded = false
             runCatching { installPermission.launch(UpdateService.permissionIntent(context)) }
@@ -626,7 +690,7 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
         }) { Text("Open Settings") } },
         dismissButton = { TextButton(onClick = { permissionNeeded = false }) { Text("Later") } })
     if (updateError.isNotBlank()) AlertDialog(onDismissRequest = { updateError = "" },
-        title = { Text("HAM update could not continue") }, text = { Text(updateError) },
+        title = { Text("${BuildConfig.APP_NAME} update could not continue") }, text = { Text(updateError) },
         confirmButton = { Button(onClick = {
             updateError = ""
             val file = pendingInstall
@@ -745,7 +809,7 @@ private fun FindTimePage(model: HamViewModel, onChoose: (String, String) -> Unit
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Find Time", style = MaterialTheme.typography.headlineMedium)
         DayPicker(model)
-        Text("Choose which connected calendars count as busy. These choices are separate from what HAM shows in your agenda. All-day events block the day. Refresh before booking.",
+        Text("Choose which connected calendars count as busy. These choices are separate from what ${BuildConfig.APP_NAME} shows in your agenda. All-day events block the day. Refresh before booking.",
             style = MaterialTheme.typography.bodySmall)
         OutlinedButton(onClick = { calendarPickerOpen = true }) {
             Text("Calendars considered: ${model.availabilityIds.value.size}")
@@ -844,8 +908,13 @@ private fun FindTimePage(model: HamViewModel, onChoose: (String, String) -> Unit
 @Composable
 private fun AboutPage() {
     Text("About", style = MaterialTheme.typography.headlineMedium)
-    Text("HAM · ${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})")
-    Text("Home Agenda Manager connects to your Home Assistant.")
+    Text(stringResource(R.string.brand_former_name), style = MaterialTheme.typography.titleLarge)
+    Text(stringResource(R.string.brand_tagline), style = MaterialTheme.typography.titleMedium)
+    Text(stringResource(R.string.brand_description))
+    Text(stringResource(R.string.brand_privacy_tagline), style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.brand_publisher))
+    Text("Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+        style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -863,24 +932,34 @@ private fun DayPicker(model: HamViewModel) {
 }
 
 @Composable
+private fun CalendarDayOptions(day: LocalDate, canExport: Boolean, onDismiss: () -> Unit,
+    onAdd: () -> Unit, onView: () -> Unit, onFindTime: () -> Unit, onExport: () -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss,
+        title = { Text(day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy"))) },
+        text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Button(onClick = onAdd, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("Add event")
+                }
+                OutlinedButton(onClick = onView, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("View day agenda")
+                }
+                OutlinedButton(onClick = onFindTime, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("Find time")
+                }
+                if (canExport) OutlinedButton(onClick = onExport,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("Export day as ICS")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } })
+}
+
+@Composable
 private fun TodayPage(model: HamViewModel, openCalendars: (String?) -> Unit, openSetup: () -> Unit,
-    onCopy: (EventCopyRequest) -> Unit) {
-    val context = LocalContext.current
-    var confirmDayExport by remember { mutableStateOf(false) }
-    var dayExportError by remember { mutableStateOf("") }
-    var dayExportBytes by remember { mutableStateOf<ByteArray?>(null) }
-    val dayExportDocument = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("text/calendar")) { uri ->
-        val bytes = dayExportBytes
-        dayExportBytes = null
-        if (uri != null && bytes != null) {
-            try {
-                context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
-                    ?: error("Could not open the chosen document")
-                android.widget.Toast.makeText(context, "Day exported", android.widget.Toast.LENGTH_SHORT).show()
-            } catch (_: Exception) { dayExportError = "Could not save the day. Choose another location." }
-        }
-    }
+    onExport: (LocalDate) -> Unit, onCopy: (EventCopyRequest) -> Unit) {
     val dayEvents = IcsDayExport.events(model.visibleEvents, model.selectedDate.value)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(CalendarDisplay.titleForDay(model.selectedDate.value, model.actualToday.value),
@@ -891,11 +970,9 @@ private fun TodayPage(model: HamViewModel, openCalendars: (String?) -> Unit, ope
     DayPicker(model)
     model.activeSavedGroup?.let { Text("Showing group: ${it.name}", style = MaterialTheme.typography.bodySmall) }
     RefreshStatus(model)
-    if (dayEvents.isNotEmpty()) TextButton(onClick = { confirmDayExport = true }) {
+    if (dayEvents.isNotEmpty()) TextButton(onClick = { onExport(model.selectedDate.value) }) {
         Text("Export displayed day as ICS (${dayEvents.size})")
     }
-    if (dayExportError.isNotBlank()) Text(dayExportError, color = MaterialTheme.colorScheme.error,
-        style = MaterialTheme.typography.bodySmall)
     val overview = DailyOverview.forDay(model.visibleEvents, model.selectedDate.value)
     val countText = if (overview.total == 0) "No selected events" else
         "${overview.total} ${if (overview.total == 1) "event" else "events"} · " +
@@ -913,23 +990,47 @@ private fun TodayPage(model: HamViewModel, openCalendars: (String?) -> Unit, ope
         }
     }
     AgendaContent(model, listOf(model.selectedDate.value), openCalendars, Modifier.fillMaxSize(), false, onCopy)
-    if (confirmDayExport) AlertDialog(onDismissRequest = { confirmDayExport = false },
+}
+
+@Composable
+private fun DayExportDialog(day: LocalDate?, visibleEvents: List<AgendaEvent>, onDismiss: () -> Unit,
+    onError: (String) -> Unit) {
+    val context = LocalContext.current
+    var dayExportBytes by remember { mutableStateOf<ByteArray?>(null) }
+    val dayExportDocument = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/calendar")) { uri ->
+        val bytes = dayExportBytes
+        dayExportBytes = null
+        if (uri != null && bytes != null) {
+            try {
+                context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
+                    ?: error("Could not open the chosen document")
+                android.widget.Toast.makeText(context, "Day exported", android.widget.Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) { onError("Could not save the day. Choose another location.") }
+        }
+    }
+    if (day == null) return
+    val dayEvents = IcsDayExport.events(visibleEvents, day)
+    AlertDialog(onDismissRequest = onDismiss,
         title = { Text("Export displayed day") },
-        text = { Text("Save ${dayEvents.size} visible ${if (dayEvents.size == 1) "event" else "events"} for ${model.selectedDate.value} as a standalone ICS file. Each selected calendar record is included, so overlapping sources may create duplicate-looking entries. Repeated events export only the displayed occurrence. Titles, times, locations and descriptions may be readable by the chosen storage provider. Refresh first if you need the latest server changes. HAM does not change the original calendars.") },
+        text = { Text("Save ${dayEvents.size} visible ${if (dayEvents.size == 1) "event" else "events"} for $day as a standalone ICS file. Each selected calendar record is included, so overlapping sources may create duplicate-looking entries. Repeated events export only the displayed occurrence. Titles, times, locations and descriptions may be readable by the chosen storage provider. Refresh first if you need the latest server changes. ${BuildConfig.APP_NAME} does not change the original calendars.") },
         confirmButton = { Button(onClick = {
-            confirmDayExport = false
+            onDismiss()
             try {
                 dayExportBytes = IcsSingleEventExport.renderMany(dayEvents,
                     dayEvents.map { java.util.UUID.randomUUID() }, java.time.Instant.now())
-                dayExportDocument.launch("ham-agenda-${model.selectedDate.value}.ics")
-            } catch (_: Exception) { dayExportError = "This day could not be exported (limit: 50 events and 2 MiB)." }
-        }) { Text("Choose save location") } },
-        dismissButton = { TextButton(onClick = { confirmDayExport = false }) { Text("Cancel") } })
+                dayExportDocument.launch("ham-agenda-$day.ics")
+            } catch (_: Exception) {
+                dayExportBytes = null
+                onError("This day could not be exported (limit: 50 events and 2 MiB).")
+            }
+        }, enabled = dayEvents.isNotEmpty()) { Text("Choose save location") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
 @Composable
 private fun CalendarPage(model: HamViewModel, scroll: androidx.compose.foundation.lazy.LazyListState,
-    openCalendars: (String?) -> Unit, onCopy: (EventCopyRequest) -> Unit,
+    openCalendars: (String?) -> Unit, onCopy: (EventCopyRequest) -> Unit, onDayClick: (LocalDate) -> Unit,
     focusEvent: AgendaEvent? = null, onFocusConsumed: () -> Unit = {}) {
     val range = model.calendarRange()
     val month = model.calendarView.value == CalendarView.MONTH
@@ -973,7 +1074,7 @@ private fun CalendarPage(model: HamViewModel, scroll: androidx.compose.foundatio
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("›") }
                     }
                     AgendaContent(model, range.days, openCalendars, Modifier.weight(1f).fillMaxWidth(), month,
-                        onCopy, scroll, focusEvent, onFocusConsumed)
+                        onCopy, scroll, focusEvent, onFocusConsumed, onDayClick)
                 }
             }
         }
@@ -1016,7 +1117,7 @@ private fun RefreshStatus(model: HamViewModel) {
 private fun AgendaContent(model: HamViewModel, days: List<LocalDate>, openCalendars: (String?) -> Unit,
     modifier: Modifier, month: Boolean, onCopy: (EventCopyRequest) -> Unit,
     scroll: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
-    focusEvent: AgendaEvent? = null, onFocusConsumed: () -> Unit = {}) {
+    focusEvent: AgendaEvent? = null, onFocusConsumed: () -> Unit = {}, onDayClick: ((LocalDate) -> Unit)? = null) {
     var selected by remember { mutableStateOf<AgendaEvent?>(null) }
     var selectedGroup by remember { mutableStateOf<List<AgendaEvent>?>(null) }
     BackHandler(selected != null || selectedGroup != null) {
@@ -1060,7 +1161,7 @@ private fun AgendaContent(model: HamViewModel, days: List<LocalDate>, openCalend
         LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxSize().testTag("calendar-agenda").graphicsLayer { translationX = slide.value }) {
             if (month) {
-                item(key = "month-grid") { MonthGrid(model) }
+                item(key = "month-grid") { MonthGrid(model, requireNotNull(onDayClick)) }
                 if (monthSections.isEmpty()) item(key = "month-empty") {
                     Text("No events in the next 12 months", style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(vertical = 16.dp))
@@ -1089,7 +1190,8 @@ private fun AgendaContent(model: HamViewModel, days: List<LocalDate>, openCalend
                             item(key = "month-day-${section.month}-$day") {
                                 Text(day.format(DateTimeFormatter.ofPattern("EEEE, MMM d")),
                                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(top = 8.dp))
+                                    modifier = Modifier.fillMaxWidth().dayOptionsClick(day, onDayClick)
+                                        .padding(top = 8.dp))
                             }
                             groups.forEach { group ->
                                 val event = group.first()
@@ -1109,10 +1211,9 @@ private fun AgendaContent(model: HamViewModel, days: List<LocalDate>, openCalend
                     Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha =
                         if (day.dayOfYear % 2 == 0) 0.58f else 0.32f),
                         shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                        Text(if (month) "${CalendarDisplay.titleForDay(day, model.actualToday.value)} · ${day.format(dayFormat)}"
-                            else day.format(DateTimeFormatter.ofPattern("EEEE, MMM d")),
+                        Text(day.format(DateTimeFormatter.ofPattern("EEEE, MMM d")),
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(12.dp))
+                            modifier = Modifier.dayOptionsClick(day, onDayClick).padding(12.dp))
                     }
                 }
                 val events = CalendarDisplay.onDay(model.visibleEvents, day)
@@ -1140,6 +1241,9 @@ private fun AgendaContent(model: HamViewModel, days: List<LocalDate>, openCalend
         selectedGroup = null; selected = event
     } }
 }
+
+private fun Modifier.dayOptionsClick(day: LocalDate, open: ((LocalDate) -> Unit)?): Modifier =
+    if (open == null) this else clickable(onClickLabel = "Day options", role = Role.Button) { open(day) }
 
 @Composable
 private fun eventColor(event: AgendaEvent, model: HamViewModel): Color =
@@ -1469,7 +1573,7 @@ internal fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: Ha
                 Text(if (optionsOpen) "Hide more options" else "More options")
             }
             if (optionsOpen) {
-                Text(source?.source ?: "Calendar source unavailable", style = MaterialTheme.typography.bodySmall)
+                Text(source?.displaySource ?: "Calendar source unavailable", style = MaterialTheme.typography.bodySmall)
                 SelectionContainer { Text("Calendar ID: ${event.calendarId}", style = MaterialTheme.typography.bodySmall) }
                 TextButton(onClick = { manage(event.calendarId) }) { Text("Manage this calendar") }
                 TextButton(onClick = { confirmExport = true }) { Text("Export this event as ICS") }
@@ -1478,7 +1582,7 @@ internal fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: Ha
                     TextButton(onClick = { remindersOpen = true }) { Text("Android calendar reminders") }
                 }
                 if (source != null) {
-                    TextButton(onClick = { localRemindersOpen = true }) { Text("HAM local reminders") }
+                    TextButton(onClick = { localRemindersOpen = true }) { Text("${BuildConfig.APP_NAME} local reminders") }
                 }
                 TextButton(onClick = {
                     runCatching {
@@ -1529,7 +1633,7 @@ internal fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: Ha
     if (confirmExport) AlertDialog(
         onDismissRequest = { confirmExport = false },
         title = { Text("Export event") },
-        text = { Text("Save a standalone copy of this displayed event using Android's document picker. Its title, time, location and description may be readable by the chosen storage provider. The original calendar is unchanged. Repeated events export only this occurrence; HAM screenshot attachments are excluded.") },
+        text = { Text("Save a standalone copy of this displayed event using Android's document picker. Its title, time, location and description may be readable by the chosen storage provider. The original calendar is unchanged. Repeated events export only this occurrence; ${BuildConfig.APP_NAME} screenshot attachments are excluded.") },
         confirmButton = { Button(onClick = {
             confirmExport = false
             try {
@@ -1559,7 +1663,7 @@ internal fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: Ha
                     label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
                 Text(if (source.provider == CalendarProviderKind.ANDROID)
                     "Save to this Android calendar. Its account may sync the change to other devices."
-                else "HAM saves this change encrypted on this device and sends it directly to the selected calendar server. Review pending changes in Settings if it cannot be confirmed.",
+                else "${BuildConfig.APP_NAME} saves this change encrypted on this device and sends it directly to the selected calendar server. Review pending changes in Settings if it cannot be confirmed.",
                     style = MaterialTheme.typography.bodySmall)
             } },
             confirmButton = { Button(onClick = {
@@ -1575,7 +1679,7 @@ internal fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: Ha
     if (confirmDelete && source != null) AlertDialog(onDismissRequest = { confirmDelete = false },
         title = { Text(if (removableSeries) "Remove entire series from calendar?" else "Remove event from calendar?") },
         text = { Text(if (removableSeries)
-            "This removes all occurrences of this series from ${source.name}. The provider may sync that removal to other views. HAM targets only this selected calendar resource."
+            "This removes all occurrences of this series from ${source.name}. The provider may sync that removal to other views. ${BuildConfig.APP_NAME} targets only this selected calendar resource."
             else "This removes the event from ${source.name} and may sync the removal to its account. Connected calendars may show the same underlying event elsewhere.") },
         confirmButton = { Button(onClick = {
             confirmDelete = false
@@ -1596,7 +1700,7 @@ internal fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: Ha
             " on ${event.date}: $originalStartText–$originalEndText → ${if (canEditTimedDate) newDate else event.date} $startText–$endText. Calendar: ${source.name}. " +
             (if (editableSeries) "This changes every occurrence. " else "") +
             (if (editableSeries && event.provider == CalendarProviderKind.CALDAV)
-                "HAM checks the whole series. Named-zone clock edits require the device to use that calendar zone. "
+                "${BuildConfig.APP_NAME} checks the whole series. Named-zone clock edits require the device to use that calendar zone. "
             else "") +
             "Connected calendars may show the same underlying event.") },
         confirmButton = { Button(onClick = {
@@ -1659,7 +1763,7 @@ private fun LocalReminderDialog(event: AgendaEvent, close: () -> Unit) {
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()) { granted ->
         error = if (granted) "Notifications allowed. Tap Add local reminder again."
-            else "HAM needs notification permission to deliver a local reminder."
+            else "${BuildConfig.APP_NAME} needs notification permission to deliver a local reminder."
     }
     LaunchedEffect(eventKey) {
         try {
@@ -1669,10 +1773,10 @@ private fun LocalReminderDialog(event: AgendaEvent, close: () -> Unit) {
         finally { busy = false }
     }
     AlertDialog(onDismissRequest = { if (!busy) close() },
-        title = { Text("HAM local reminders") },
+        title = { Text("${BuildConfig.APP_NAME} local reminders") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("HAM stores these reminders on this device. The calendar provider is unchanged. Its own alerts may also fire. HAM notifications do not show event details on the lock screen.",
+            Text("${BuildConfig.APP_NAME} stores these reminders on this device. The calendar provider is unchanged. Its own alerts may also fire. ${BuildConfig.APP_NAME} notifications do not show event details on the lock screen.",
                 style = MaterialTheme.typography.bodySmall)
             if (android.os.Build.VERSION.SDK_INT >= 31 &&
                 !context.getSystemService(android.app.AlarmManager::class.java).canScheduleExactAlarms()) {
@@ -1688,7 +1792,7 @@ private fun LocalReminderDialog(event: AgendaEvent, close: () -> Unit) {
             if (busy) Text("Checking reminders…")
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
             if (precision.isNotBlank()) Text(precision, style = MaterialTheme.typography.bodySmall)
-            if (!busy && rows.isEmpty()) Text("No HAM local reminders for this event.")
+            if (!busy && rows.isEmpty()) Text("No ${BuildConfig.APP_NAME} local reminders for this event.")
             rows.sortedBy { it.triggerAt }.forEach { record ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val label = when (record.whenToNotify) {
@@ -1743,7 +1847,7 @@ private fun LocalReminderDialog(event: AgendaEvent, close: () -> Unit) {
                 if (!alarms.notificationAllowed()) {
                     if (android.os.Build.VERSION.SDK_INT >= 33)
                         notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                    else error = "HAM notifications are disabled on this device."
+                    else error = "${BuildConfig.APP_NAME} notifications are disabled on this device."
                     return@Button
                 }
                 val minutes = if (choice == LocalReminderWhen.MINUTES_BEFORE)
@@ -1802,7 +1906,7 @@ private fun AndroidReminderDialog(source: CalendarSource, event: AgendaEvent, cl
     AlertDialog(onDismissRequest = close, title = { Text("Android calendar reminders") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("These reminders belong to the Android calendar. Its account may sync them. HAM does not create a separate notification.",
+            Text("These reminders belong to the Android calendar. Its account may sync them. ${BuildConfig.APP_NAME} does not create a separate notification.",
                 style = MaterialTheme.typography.bodySmall)
             if (busy) Text("Checking reminders…")
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
@@ -1857,10 +1961,11 @@ private fun AndroidReminderDialog(source: CalendarSource, event: AgendaEvent, cl
 }
 
 @Composable
-private fun QuickAddPage(model: HamViewModel, suggestedSlot: Pair<String, String>?,
+private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggestedSlot: Pair<String, String>?,
     onSuggestionApplied: () -> Unit, copyRequest: EventCopyRequest?, onCopyConsumed: () -> Unit,
     onScreenshot: () -> Unit, onResume: () -> Unit,
-    onAddCalendar: () -> Unit, onOpenExisting: (AgendaEvent) -> Unit) {
+    onAddCalendar: () -> Unit, onSaved: (LocalDate, String, String) -> Unit,
+    onOpenExisting: (AgendaEvent) -> Unit) {
     val context = LocalContext.current
     val templateStore = remember(context) { EventTemplateStore(context) }
     val quickDraftStore = remember(context) { QuickAddDraftStore(context) }
@@ -1990,13 +2095,18 @@ private fun QuickAddPage(model: HamViewModel, suggestedSlot: Pair<String, String
     var saveTemplateOpen by remember { mutableStateOf(false) }
     var templateName by remember { mutableStateOf("") }
     var deleteTemplateId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(suggestedSlot) {
+    LaunchedEffect(draftReady, suggestedDate, suggestedSlot) {
+        if (!draftReady || (suggestedDate == null && suggestedSlot == null)) return@LaunchedEffect
+        if (suggestedDate != null && model.selectedDate.value != suggestedDate) {
+            model.selectedDate.value = suggestedDate
+            lastAllDayDateText = ""
+        }
         if (suggestedSlot != null) {
             startTime = suggestedSlot.first
             endTime = suggestedSlot.second
             allDay = false
-            onSuggestionApplied()
         }
+        onSuggestionApplied()
     }
     var chooser by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
@@ -2009,7 +2119,7 @@ private fun QuickAddPage(model: HamViewModel, suggestedSlot: Pair<String, String
         ActivityResultContracts.RequestPermission()) { granted ->
         model.onAndroidWritePermissionResult()
         permissionSettingsNeeded = !granted
-        if (!granted) saveFeedback = "Could not enable Android calendar editing. Allow it in HAM's Android app permissions."
+        if (!granted) saveFeedback = "Could not enable Android calendar editing. Allow it in ${BuildConfig.APP_NAME}'s Android app permissions."
         else saveFeedback = "Android calendar editing is allowed. Choose a writable calendar below."
     }
     if (toolsOpen) OutlinedButton(onClick = { templatesOpen = true }, enabled = templates.isNotEmpty()) {
@@ -2059,7 +2169,7 @@ private fun QuickAddPage(model: HamViewModel, suggestedSlot: Pair<String, String
                 "Review ICS import · event ${importIndex + 1} of ${imported?.size ?: 0}",
                 style = MaterialTheme.typography.titleMedium)
             if (copyOrigin != null) Text(if (moveSource != null)
-                "Original calendar: ${copyOrigin?.second}. HAM removes the original only after Android confirms the destination copy."
+                "Original calendar: ${copyOrigin?.second}. ${BuildConfig.APP_NAME} removes the original only after Android confirms the destination copy."
                 else "Original calendar: ${copyOrigin?.second}. The original event stays there.")
             Text("${draft.title} · ${draft.date}" +
                 if (draft.allDay) "${if (draft.endExclusive != draft.date.plusDays(1))
@@ -2079,7 +2189,7 @@ private fun QuickAddPage(model: HamViewModel, suggestedSlot: Pair<String, String
             if (!multiDaySupported) Text("This multi-day event needs a writable calendar.",
                 color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             if (draft.repeat != null && !draft.allDay)
-                Text("HAM checked that each occurrence keeps the same local time and duration in ${draft.deviceZoneId}. CalDAV/iCloud writes use a calendar time-zone definition when UTC would shift the schedule; the provider may still refuse the series.",
+                Text("${BuildConfig.APP_NAME} checked that each occurrence keeps the same local time and duration in ${draft.deviceZoneId}. CalDAV/iCloud writes use a calendar time-zone definition when UTC would shift the schedule; the provider may still refuse the series.",
                     style = MaterialTheme.typography.bodySmall)
             Button(onClick = { confirmImport = true }, enabled = choice != null && seriesSupported &&
                 multiDaySupported && !model.loading.value) {
@@ -2104,7 +2214,7 @@ private fun QuickAddPage(model: HamViewModel, suggestedSlot: Pair<String, String
                 else if (copyOrigin != null) "Copy event to another calendar?"
                 else if (draft.repeat == null) "Import event ${importIndex + 1} of ${imported?.size ?: 0}?"
                 else if (draft.allDay) "Import all-day series?" else "Import timed series?") },
-            text = { Text("Create ${draft.title} on ${reviewed?.name ?: "an unavailable calendar"} from ${draft.date}${if (draft.allDay && draft.endExclusive != draft.date.plusDays(1)) " through ${draft.endExclusive.minusDays(1)}" else ""}${draft.repeat?.let { " · ${it.label}" } ?: ""}. HAM applies the selected calendar's normal duplicate and write checks. Only title, date/time, supported recurrence, location and description transfer. Invitations, alarms, attachments, provider IDs and other metadata are excluded. ${if (moveSource != null) "After Android confirms the destination, HAM removes the original from ${copyOrigin?.second}. If removal fails, both events may remain for review. " else if (copyOrigin != null) "The original event stays on ${copyOrigin?.second}. " else ""}Connected calendar accounts may sync it to other devices. Repeating events copy only this displayed occurrence.") },
+            text = { Text("Create ${draft.title} on ${reviewed?.name ?: "an unavailable calendar"} from ${draft.date}${if (draft.allDay && draft.endExclusive != draft.date.plusDays(1)) " through ${draft.endExclusive.minusDays(1)}" else ""}${draft.repeat?.let { " · ${it.label}" } ?: ""}. ${BuildConfig.APP_NAME} applies the selected calendar's normal duplicate and write checks. Only title, date/time, supported recurrence, location and description transfer. Invitations, alarms, attachments, provider IDs and other metadata are excluded. ${if (moveSource != null) "After Android confirms the destination, ${BuildConfig.APP_NAME} removes the original from ${copyOrigin?.second}. If removal fails, both events may remain for review. " else if (copyOrigin != null) "The original event stays on ${copyOrigin?.second}. " else ""}Connected calendar accounts may sync it to other devices. Repeating events copy only this displayed occurrence.") },
             confirmButton = { Button(onClick = {
                 val id = reviewed?.id ?: return@Button
                 confirmImport = false
@@ -2183,7 +2293,7 @@ private fun QuickAddPage(model: HamViewModel, suggestedSlot: Pair<String, String
             Text("Choose 2 to 52 occurrences.", color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall)
         else if (!allDay && choice?.provider == CalendarProviderKind.CALDAV)
-            Text("Timed CalDAV/iCloud repeats are checked across every occurrence. HAM includes a calendar time-zone definition when needed to preserve local time; unsupported schedules are refused.",
+            Text("Timed CalDAV/iCloud repeats are checked across every occurrence. ${BuildConfig.APP_NAME} includes a calendar time-zone definition when needed to preserve local time; unsupported schedules are refused.",
                 style = MaterialTheme.typography.bodySmall)
     }
     val repeatValid = repeatFrequency == null || (repeatSupported && repeatSpec != null)
@@ -2305,7 +2415,7 @@ private fun QuickAddPage(model: HamViewModel, suggestedSlot: Pair<String, String
             if (permissionSettingsNeeded) OutlinedButton(onClick = {
                 context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.parse("package:${context.packageName}")))
-            }) { Text("Open HAM app permissions") }
+            }) { Text("Open ${BuildConfig.APP_NAME} app permissions") }
         }
         Button(onClick = onAddCalendar) { Text("+ Add Calendar") }
     }
@@ -2315,7 +2425,7 @@ private fun QuickAddPage(model: HamViewModel, suggestedSlot: Pair<String, String
         Text("Selected calendar", style = MaterialTheme.typography.labelMedium)
         Text(choice?.name ?: "Choose a calendar", style = MaterialTheme.typography.titleMedium)
         if (choice != null) {
-            Text("Source: ${choice.source}", style = MaterialTheme.typography.bodySmall)
+            Text("Source: ${choice.displaySource}", style = MaterialTheme.typography.bodySmall)
             Text(choice.id, style = MaterialTheme.typography.bodySmall)
         }
         OutlinedButton(onClick = { chooser = true }) { Text(if (choice == null) "Choose calendar" else "Change calendar") }
@@ -2361,8 +2471,8 @@ private fun QuickAddPage(model: HamViewModel, suggestedSlot: Pair<String, String
                     if (reviewed?.provider == CalendarProviderKind.CALDAV ||
                         reviewed?.provider == CalendarProviderKind.HOME_ASSISTANT)
                         Text(if (model.offline.value)
-                            "Offline is on. HAM will save this change encrypted on your device and send it after you turn Offline off. Review pending changes in Settings."
-                        else "HAM will save this change encrypted on your device and try to send it directly to this calendar server. If unavailable, review pending changes in Settings.",
+                            "Offline is on. ${BuildConfig.APP_NAME} will save this change encrypted on your device and send it after you turn Offline off. Review pending changes in Settings."
+                        else "${BuildConfig.APP_NAME} will save this change encrypted on your device and try to send it directly to this calendar server. If unavailable, review pending changes in Settings.",
                             style = MaterialTheme.typography.bodySmall)
                 } },
                 confirmButton = { Button(onClick = {
@@ -2382,9 +2492,11 @@ private fun QuickAddPage(model: HamViewModel, suggestedSlot: Pair<String, String
                             val draftCleared = runCatching { quickDraftStore.clear() }.isSuccess
                             title = ""; description = ""; venue = ""; address = ""
                             lastAllDayDateText = ""
-                            saveFeedback = (if (confirmed) "Saved and confirmed on the selected calendar. "
-                                else "Saved on this device; provider confirmation or review is pending. ") +
-                                detail + if (draftCleared) "" else " The draft could not be cleared and may reappear."
+                            val notice = if (confirmed) "Event created." else detail.ifBlank {
+                                "Event saved on this device. Calendar confirmation is pending."
+                            }
+                            if (scope.isActive) onSaved(submittedDate, detail, notice +
+                                if (draftCleared) "" else " The draft could not be cleared and may reappear.")
                         } else {
                             saveFeedback = "Could not save: $detail. Review the calendar and try again."
                             if (!allDay && repeatSpec == null && reviewed?.provider == CalendarProviderKind.ANDROID &&
@@ -2453,7 +2565,7 @@ internal fun CalendarPicker(model: HamViewModel, onDismiss: () -> Unit,
         text = { Column {
             OutlinedTextField(query, { query = it }, label = { Text("Search calendars") }, modifier = Modifier.fillMaxWidth())
             TextButton(onClick = { showHidden = !showHidden }) { Text(if (showHidden) "Hide hidden calendars" else "Show hidden calendars") }
-            if (showHidden) Text("Choosing a hidden calendar makes it visible in HAM.",
+            if (showHidden) Text("Choosing a hidden calendar makes it visible in ${BuildConfig.APP_NAME}.",
                 style = MaterialTheme.typography.bodySmall)
             LazyColumn(Modifier.height(if (keyboardVisible) 160.dp else 360.dp)) {
                 groups.forEach { (heading, entries) ->
@@ -2464,7 +2576,7 @@ internal fun CalendarPicker(model: HamViewModel, onDismiss: () -> Unit,
                             onSelect(source.id)
                         }.padding(vertical = 8.dp)) {
                             Text(source.name, fontWeight = FontWeight.SemiBold)
-                            Text("Source: ${source.source}", style = MaterialTheme.typography.bodySmall)
+                            Text("Source: ${source.displaySource}", style = MaterialTheme.typography.bodySmall)
                             Text(source.id, style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -2733,7 +2845,7 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
     }
     if (section == "Reminders") {
         Text("Reminders are chosen on each event. Android controls notification permission and exact alarm access.")
-        SettingsLink("Notification settings", "Open Android notification controls for HAM") {
+        SettingsLink("Notification settings", "Open Android notification controls for ${BuildConfig.APP_NAME}") {
             context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
         }
@@ -2743,9 +2855,15 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
         }
     }
     if (section == "Appearance") {
+        var pinHint by remember { mutableIntStateOf(0) }
         SettingsLink("Default view", model.calendarPreferences.value.defaultView.label) { appearanceChoice = "Default view" }
         SettingsLink("Week starts", model.weekStart.value.label) { appearanceChoice = "Week starts" }
         Text("Times follow your locale: ${com.tinkercobble.ham.data.EventEntryTime.display(java.time.LocalTime.of(15, 30))}", style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick = {
+            val requested = runCatching { DateIconWidget.requestPin(context) }.getOrDefault(false)
+            pinHint = if (requested) R.string.date_icon_pin_confirm else R.string.date_icon_pin_manual
+        }) { Text(stringResource(R.string.date_icon_add)) }
+        if (pinHint != 0) Text(stringResource(pinHint), style = MaterialTheme.typography.bodySmall)
     }
     appearanceChoice?.let { choiceTitle -> AlertDialog(onDismissRequest = { appearanceChoice = null },
         title = { Text(choiceTitle) }, text = { Column {
@@ -2774,7 +2892,7 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
         Text("Offline", modifier = Modifier.weight(1f))
         Switch(checked = model.offline.value, onCheckedChange = model::setOffline)
     }
-    Text("Use saved calendars without HAM connecting to Home Assistant, CalDAV, ICS feeds, or update servers. " +
+    Text("Use saved calendars without ${BuildConfig.APP_NAME} connecting to Home Assistant, CalDAV, ICS feeds, or update servers. " +
         "Supported remote edits are saved securely on this device and sync after you turn Offline off. " +
         "Android account calendars may still sync through Android settings.",
         style = MaterialTheme.typography.bodySmall)
@@ -2782,7 +2900,7 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
     if (section == "Backup & settings sync") {
     OutlinedButton(onClick = { backupOpen = true }) { Text("Encrypted local content backup") }
     OutlinedButton(onClick = { syncOpen = true }) { Text("Calendar Settings Sync") }
-        Text("Moving from the previous HAM installation? Copy its calendar choices here before signing in. The previous app stays installed.",
+        Text("Moving from the previous HAM DEV installation? Copy its calendar choices here before signing in. The previous app stays installed.",
             style = MaterialTheme.typography.bodySmall)
         OutlinedButton(onClick = {
             try {
@@ -2790,9 +2908,9 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
                 address = model.server.value
                 error = ""
             } catch (_: Exception) {
-                error = "Could not copy settings. Keep the previous HAM app installed and try again after its migration update."
+                error = "Could not copy settings. Keep the previous HAM DEV app installed and try again after its migration update."
             }
-        }) { Text("Copy settings from previous HAM") }
+        }) { Text("Copy settings from previous HAM DEV") }
     }
     if (section == "Home Assistant") {
     if (model.connected.value) {
@@ -2814,31 +2932,31 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
         Button(onClick = {
             if (address.trim().startsWith("http://", ignoreCase = true)) showHttpWarning = true
             else model.beginAuth(address)
-        }, enabled = !model.loading.value && address.isNotBlank()) { Text("Connect HAM to Home Assistant") }
+        }, enabled = !model.loading.value && address.isNotBlank()) { Text("Connect ${BuildConfig.APP_NAME} to Home Assistant") }
     }
     }
     if (section == "Android calendars") {
     SettingsLink("Phone account settings", "Manage which Google and other calendars synchronize to Android") {
         context.startActivity(Intent(android.provider.Settings.ACTION_SYNC_SETTINGS))
     }
-    Text("Use calendars already synchronized to this device, including Google calendars. HAM reads events only from calendars you choose; editing needs separate permission and a writable calendar.",
+    Text("Use calendars already synchronized to this device, including Google calendars. ${BuildConfig.APP_NAME} reads events only from calendars you choose; editing needs separate permission and a writable calendar.",
         style = MaterialTheme.typography.bodySmall)
     if (model.androidEnabled.value && model.androidPermissionGranted.value) {
         OutlinedButton(onClick = model::disableAndroidCalendars) { Text("Disconnect Android calendars") }
         if (!model.androidWritePermissionGranted.value) {
-            Text("To create events in writable device calendars, allow Android calendar editing. HAM checks each calendar's access level before writing.",
+            Text("To create events in writable device calendars, allow Android calendar editing. ${BuildConfig.APP_NAME} checks each calendar's access level before writing.",
                 style = MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick = { androidWritePermission.launch(Manifest.permission.WRITE_CALENDAR) }) {
                 Text("Allow Android calendar editing")
             }
         } else {
-            Text("Create an optional HAM calendar stored by Android without a calendar sync account. Other calendar apps with permission may see it. Android backup behavior depends on device settings.",
+            Text("Create an optional ${BuildConfig.APP_NAME} calendar stored by Android without a calendar sync account. Other calendar apps with permission may see it. Android backup behavior depends on device settings.",
                 style = MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick = model::createLocalCalendar,
-                enabled = !model.loading.value) { Text("Create or find HAM local calendar") }
+                enabled = !model.loading.value) { Text("Create or find ${BuildConfig.APP_NAME} local calendar") }
             if (model.hamLocalCalendarId.value != null) {
                 TextButton(onClick = { removeLocalOpen = true }, enabled = !model.loading.value) {
-                    Text("Remove empty HAM local calendar")
+                    Text("Remove empty ${BuildConfig.APP_NAME} local calendar")
                 }
             }
         }
@@ -2883,8 +3001,8 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
     if (model.haPending.value.isNotEmpty()) {
         Text("Pending Home Assistant changes", style = MaterialTheme.typography.titleMedium)
         Text("Creations, edits and removals stay encrypted on this device. " +
-            (if (model.offline.value) "HAM pauses server checks until Offline is turned off. "
-            else "HAM rechecks the calendar before sending. ") +
+            (if (model.offline.value) "${BuildConfig.APP_NAME} pauses server checks until Offline is turned off. "
+            else "${BuildConfig.APP_NAME} rechecks the calendar before sending. ") +
             "An uncertain request is never resent automatically.",
             style = MaterialTheme.typography.bodySmall)
         OutlinedButton(onClick = model::syncHaPending,
@@ -2918,8 +3036,8 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
     if (model.davPending.value.isNotEmpty()) {
         Text("Pending calendar changes", style = MaterialTheme.typography.titleMedium)
         Text("Changes stay encrypted on this device until the calendar server confirms them. " +
-            (if (model.offline.value) "HAM pauses synchronization until Offline is turned off. "
-            else "HAM retries queued changes when Android allows network work, even while the app is closed. ") +
+            (if (model.offline.value) "${BuildConfig.APP_NAME} pauses synchronization until Offline is turned off. "
+            else "${BuildConfig.APP_NAME} retries queued changes when Android allows network work, even while the app is closed. ") +
             "Conflicts stay for your review.",
             style = MaterialTheme.typography.bodySmall)
         OutlinedButton(onClick = model::syncDavPending,
@@ -2931,7 +3049,7 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
             Text("${pending.operation.name.lowercase().replaceFirstChar { it.uppercase() }} · ${calendar?.name ?: "Unavailable calendar"} · ${pending.state.name.lowercase()}",
                 style = MaterialTheme.typography.bodySmall)
             if (pending.operation == DavOperation.CREATE && pending.state == DavPendingState.CONFLICT)
-                Text("HAM could not safely confirm this creation. Check the calendar for a matching event or an incomplete server read before discarding it or creating another.",
+                Text("${BuildConfig.APP_NAME} could not safely confirm this creation. Check the calendar for a matching event or an incomplete server read before discarding it or creating another.",
                     style = MaterialTheme.typography.bodySmall)
             if (pending.canReview) TextButton(onClick = {
                 if (pending.operation == DavOperation.DELETE) model.reviewDavDeleteConflict(pending.id)
@@ -2957,7 +3075,7 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
                 Text("Original: ${review.originalTitle}")
                 Text("Server now: ${review.serverTitle}")
                 Text("Your title: ${review.proposedTitle}")
-                Text("Apply your title to the current server event? HAM will retain its other current details and will only write if it has not changed since this review.")
+                Text("Apply your title to the current server event? ${BuildConfig.APP_NAME} will retain its other current details and will only write if it has not changed since this review.")
             } },
             confirmButton = { Button(onClick = { model.applyDavConflictReview(review.id) },
                 enabled = !model.davBusy.value) { Text("Apply my title") } },
@@ -2976,7 +3094,7 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
                 Text("Original description: ${review.originalDescription.ifBlank { "(empty)" }}")
                 Text("Server description: ${review.serverDescription.ifBlank { "(empty)" }}")
                 Text("Your description: ${review.proposedDescription.ifBlank { "(empty)" }}")
-                Text("Apply your location and description to the current server event? HAM will retain its other current fields and write only if the resource has not changed since this review.")
+                Text("Apply your location and description to the current server event? ${BuildConfig.APP_NAME} will retain its other current fields and write only if the resource has not changed since this review.")
             } },
             confirmButton = { Button(onClick = { model.applyDavDetailsConflictReview(review.id) },
                 enabled = !model.davBusy.value) { Text("Apply my details") } },
@@ -2989,7 +3107,7 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(review.calendarName)
                 Text(review.eventTitle)
-                Text("The server's event content still matches the copy HAM saved when you requested removal, but its ETag changed. Remove this exact item now? HAM will check it again and use a conditional request. If its content changes, the removal stays pending.")
+                Text("The server's event content still matches the copy ${BuildConfig.APP_NAME} saved when you requested removal, but its ETag changed. Remove this exact item now? ${BuildConfig.APP_NAME} will check it again and use a conditional request. If its content changes, the removal stays pending.")
             } },
             confirmButton = { Button(onClick = { model.applyDavDeleteConflict(review.id) },
                 enabled = !model.davBusy.value) { Text("Remove this item") } },
@@ -3003,7 +3121,7 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
         text = { Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Connect an existing calendar", style = MaterialTheme.typography.titleMedium)
-            Text("Android calendars already synchronized to this device, including Google calendars, need Android calendar permission. HAM does not sign in to Google separately.",
+            Text("Android calendars already synchronized to this device, including Google calendars, need Android calendar permission. ${BuildConfig.APP_NAME} does not sign in to Google separately.",
                 style = MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick = {
                 setupOpen = false
@@ -3021,14 +3139,14 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
                 Text("ICS subscription (read-only)") }
             HorizontalDivider()
             Text("Create a new calendar", style = MaterialTheme.typography.titleMedium)
-            Text("HAM can create a local Android calendar on this device after you allow calendar reading and editing. Google, iCloud and Home Assistant calendars are created in their own services.",
+            Text("${BuildConfig.APP_NAME} can create a local Android calendar on this device after you allow calendar reading and editing. Google, iCloud and Home Assistant calendars are created in their own services.",
                 style = MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick = {
                 setupOpen = false
                 if (model.androidEnabled.value && model.androidWritePermissionGranted.value)
                     model.createLocalCalendar()
                 else { section = "Android calendars"; error = "Allow calendar access and editing here, then create the local calendar." }
-            }) { Text("Create HAM local calendar") }
+            }) { Text("Create ${BuildConfig.APP_NAME} local calendar") }
             if (model.calendars.value.isNotEmpty()) OutlinedButton(onClick = {
                 setupOpen = false; manageOpen = true
             }) { Text("Manage connected calendars") }
@@ -3037,25 +3155,25 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
     davKind?.let { kind -> DavConnectDialog(kind, model, onClose = { davKind = null }) }
     if (icsConnectOpen) IcsConnectDialog(model, onClose = { icsConnectOpen = false })
     removeIcsId?.let { id -> AlertDialog(onDismissRequest = { removeIcsId = null },
-        title = { Text("Remove ICS subscription from HAM?") },
-        text = { Text("HAM will remove this feed address, its encrypted local access details, and its cached events. Other calendars remain intact. The remote calendar is not changed.") },
+        title = { Text("Remove ICS subscription from ${BuildConfig.APP_NAME}?") },
+        text = { Text("${BuildConfig.APP_NAME} will remove this feed address, its encrypted local access details, and its cached events. Other calendars remain intact. The remote calendar is not changed.") },
         confirmButton = { Button(onClick = { model.removeIcs(id); removeIcsId = null }) {
             Text("Remove") } },
         dismissButton = { TextButton(onClick = { removeIcsId = null }) { Text("Cancel") } }) }
     removeDavId?.let { id -> AlertDialog(onDismissRequest = { removeDavId = null },
-        title = { Text("Remove calendar account from HAM?") },
-        text = { Text("HAM will remove this account's encrypted local credential, loaded events, and pending calendar changes. Other accounts stay intact. Revoke an iCloud app-specific password separately in your Apple Account if needed.") },
+        title = { Text("Remove calendar account from ${BuildConfig.APP_NAME}?") },
+        text = { Text("${BuildConfig.APP_NAME} will remove this account's encrypted local credential, loaded events, and pending calendar changes. Other accounts stay intact. Revoke an iCloud app-specific password separately in your Apple Account if needed.") },
         confirmButton = { Button(onClick = { model.removeDav(id); removeDavId = null }) { Text("Remove") } },
         dismissButton = { TextButton(onClick = { removeDavId = null }) { Text("Cancel") } }) }
     discardDavId?.let { id -> AlertDialog(onDismissRequest = { discardDavId = null },
         title = { Text("Discard pending calendar change?") },
-        text = { Text("HAM will remove only this unsynchronized change from this device. A change already accepted by a calendar server cannot be undone here.") },
+        text = { Text("${BuildConfig.APP_NAME} will remove only this unsynchronized change from this device. A change already accepted by a calendar server cannot be undone here.") },
         confirmButton = { Button(onClick = { model.discardDavPending(id); discardDavId = null }) {
             Text("Discard") } },
         dismissButton = { TextButton(onClick = { discardDavId = null }) { Text("Cancel") } }) }
     discardHaId?.let { id -> AlertDialog(onDismissRequest = { discardHaId = null },
         title = { Text("Discard pending Home Assistant change?") },
-        text = { Text("HAM will remove only its encrypted pending copy. A request that already reached Home Assistant may still take effect; discarding here cannot undo it.") },
+        text = { Text("${BuildConfig.APP_NAME} will remove only its encrypted pending copy. A request that already reached Home Assistant may still take effect; discarding here cannot undo it.") },
         confirmButton = { Button(onClick = { model.discardHaPending(id); discardHaId = null }) {
             Text("Discard") } },
         dismissButton = { TextButton(onClick = { discardHaId = null }) { Text("Cancel") } }) }
@@ -3092,7 +3210,7 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
                     }
                     com.tinkercobble.ham.data.HaOperation.DELETE -> append("\n\nProposed: remove this event")
                 }
-                append("\n\nHAM did not receive a reliable result from the earlier request. Check the calendar in Home Assistant first. If you continue, HAM will recheck the same account, calendar permission and matching events before sending again. A delayed earlier request could still take effect.")
+                append("\n\nHAM did not receive a reliable result from the earlier request. Check the calendar in Home Assistant first. If you continue, ${BuildConfig.APP_NAME} will recheck the same account, calendar permission and matching events before sending again. A delayed earlier request could still take effect.")
             }, Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) },
             confirmButton = { Button(onClick = {
                 model.retryUncertainHaPending(id); retryHaId = null
@@ -3106,15 +3224,15 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AndroidView(factory = { deviceContext -> ImageView(deviceContext).apply {
                     setImageResource(R.mipmap.ic_launcher)
-                    contentDescription = "HAM icon"
+                    contentDescription = "${BuildConfig.APP_NAME} icon"
                 } }, modifier = Modifier.size(48.dp))
-                Text("Connect Home Agenda Manager (HAM)", style = MaterialTheme.typography.titleLarge)
+                Text("Connect ${BuildConfig.APP_NAME}", style = MaterialTheme.typography.titleLarge)
             } }, text = { Column(Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("You're about to allow Home Agenda Manager to connect to your Home Assistant instance.")
-                Text("HAM communicates directly with Home Assistant. Authorization tokens and cached calendar data are encrypted in HAM's private storage on this device.")
-                Text("Your password is entered on Home Assistant's own sign-in page. HAM does not store your password or send your Home Assistant credentials or calendar data to TinkerCobble.")
-                if (!auth.usesPkce) Text("This Home Assistant version does not advertise PKCE S256. HAM will use its compatible sign-in flow and validate the one-time response. Your current connection stays active until sign-in succeeds.",
+                Text("You're about to allow ${BuildConfig.APP_NAME} to connect to your Home Assistant instance.")
+                Text("${BuildConfig.APP_NAME} communicates directly with Home Assistant. Authorization tokens and cached calendar data are encrypted in ${BuildConfig.APP_NAME}'s private storage on this device.")
+                Text("Your password is entered on Home Assistant's own sign-in page. ${BuildConfig.APP_NAME} does not store your password or send your Home Assistant credentials or calendar data to TinkerCobble.")
+                if (!auth.usesPkce) Text("This Home Assistant version does not advertise PKCE S256. ${BuildConfig.APP_NAME} will use its compatible sign-in flow and validate the one-time response. Your current connection stays active until sign-in succeeds.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             } }, confirmButton = { Button(onClick = {
                 login.launch(Intent(context, HomeAssistantLoginActivity::class.java)
@@ -3124,8 +3242,8 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
             dismissButton = { TextButton(onClick = model::cancelAuth) { Text("Cancel") } })
     }
     if (removeLocalOpen) AlertDialog(onDismissRequest = { removeLocalOpen = false },
-        title = { Text("Remove HAM local calendar?") },
-        text = { Text("HAM will remove only its own local Android calendar, and only if it has no events. Other calendars and events stay unchanged.") },
+        title = { Text("Remove ${BuildConfig.APP_NAME} local calendar?") },
+        text = { Text("${BuildConfig.APP_NAME} will remove only its own local Android calendar, and only if it has no events. Other calendars and events stay unchanged.") },
         confirmButton = { Button(onClick = {
             removeLocalOpen = false
             model.removeEmptyLocalCalendar()
@@ -3149,11 +3267,11 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
                 AutoUpdateScheduler.setEnabled(context, it)
             })
         }
-        Text("HAM installs when it is in the background. Android may still ask for approval. " +
-            "Automatic installation needs Allow from this source enabled for HAM.",
+        Text("${BuildConfig.APP_NAME} installs when it is in the background. Android may still ask for approval. " +
+            "Automatic installation needs Allow from this source enabled for ${BuildConfig.APP_NAME}.",
             style = MaterialTheme.typography.bodySmall)
     } else {
-        Text("HAM checks for updates automatically. This Android version requires approval to install them.",
+        Text("${BuildConfig.APP_NAME} checks for updates automatically. This Android version requires approval to install them.",
             style = MaterialTheme.typography.bodySmall)
     }
     OutlinedButton(onClick = {
@@ -3189,7 +3307,7 @@ private fun DavConnectDialog(kind: DavKind, model: HamViewModel, onClose: () -> 
                 modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(secret, { secret = it }, label = { Text("App-specific password") },
                 visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
-            Text("HAM checks the server directly over HTTPS and encrypts the credential on this device.",
+            Text("${BuildConfig.APP_NAME} checks the server directly over HTTPS and encrypts the credential on this device.",
                 style = MaterialTheme.typography.bodySmall)
         } },
         confirmButton = { Button(onClick = {
@@ -3209,7 +3327,7 @@ private fun IcsConnectDialog(model: HamViewModel, onClose: () -> Unit) {
     AlertDialog(onDismissRequest = ::close, title = { Text("Add ICS subscription") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Enter the feed address on this device. HAM checks it directly over HTTPS and stores it encrypted. Some private feeds use a token in their URL; optional username and password are for feeds that require Basic authentication.",
+            Text("Enter the feed address on this device. ${BuildConfig.APP_NAME} checks it directly over HTTPS and stores it encrypted. Some private feeds use a token in their URL; optional username and password are for feeds that require Basic authentication.",
                 style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(name, { name = it }, label = { Text("Calendar name") },
                 modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -3220,7 +3338,7 @@ private fun IcsConnectDialog(model: HamViewModel, onClose: () -> Unit) {
             OutlinedTextField(password, { password = it }, label = { Text("Password (optional)") },
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(), singleLine = true)
-            Text("Subscriptions are read-only. HAM does not follow redirects carrying a private feed URL.",
+            Text("Subscriptions are read-only. ${BuildConfig.APP_NAME} does not follow redirects carrying a private feed URL.",
                 style = MaterialTheme.typography.bodySmall)
         } }, confirmButton = { Button(onClick = {
             model.connectIcs(name, address, username, password, ::close)
@@ -3266,7 +3384,7 @@ private fun ManageCalendarsPage(model: HamViewModel, onBack: () -> Unit,
         SettingsLink("Calendar group", model.activeSavedGroup?.name ?: "All calendars") { groupsOpen = !groupsOpen }
         if (groupsOpen) SavedGroupsSection(model)
         if (model.androidIdentityReviewNeeded.value) {
-            Text("An Android calendar changed or could not be identified. HAM cleared its saved choices to avoid showing or writing to a different calendar. Review your selections and Quick Add default. Your calendar events were not changed.",
+            Text("An Android calendar changed or could not be identified. ${BuildConfig.APP_NAME} cleared its saved choices to avoid showing or writing to a different calendar. Review your selections and Quick Add default. Your calendar events were not changed.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             TextButton(onClick = model::acknowledgeAndroidIdentityReview) {
                 Text("I reviewed my calendars")
@@ -3279,10 +3397,10 @@ private fun ManageCalendarsPage(model: HamViewModel, onBack: () -> Unit,
         if (overlapsOpen) {
         if (possibleLogicalOverlaps.isNotEmpty()) Text(
             "${possibleLogicalOverlaps.size} collection-metadata match group(s) need review. " +
-                "HAM has not merged or hidden these calendars.",
+                "${BuildConfig.APP_NAME} has not merged or hidden these calendars.",
             style = MaterialTheme.typography.bodySmall)
         if (possibleOverlaps.isNotEmpty()) {
-            Text("${possibleOverlaps.size} possible same-name group${if (possibleOverlaps.size == 1) "" else "s"}. Names alone do not prove the calendars are identical. HAM keeps every source and choice separate.",
+            Text("${possibleOverlaps.size} possible same-name group${if (possibleOverlaps.size == 1) "" else "s"}. Names alone do not prove the calendars are identical. ${BuildConfig.APP_NAME} keeps every source and choice separate.",
                 style = MaterialTheme.typography.bodySmall)
             possibleOverlaps.take(5).forEach { group ->
                 val providers = group.groupingBy { it.provider }.eachCount().entries
@@ -3366,7 +3484,7 @@ private fun ManageCalendarsPage(model: HamViewModel, onBack: () -> Unit,
                             model.setCalendarVisible(source, visible)
                         })
                     }
-                    Text("${source.provider.name.replace('_', ' ')} · ${source.source}",
+                    Text("${source.provider.name.replace('_', ' ')} · ${source.displaySource}",
                         style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { detailsOpen = !detailsOpen }) {
                         Text(if (detailsOpen) "Hide source details" else "Options & source details")
@@ -3404,7 +3522,7 @@ private fun ManageCalendarsPage(model: HamViewModel, onBack: () -> Unit,
                             "Hide confirmed mirror's events")
                     }
                     Text("Use mirror hiding only after checking that another calendar shows the same events. " +
-                        "HAM does not change either source calendar.", style = MaterialTheme.typography.bodySmall)
+                        "${BuildConfig.APP_NAME} does not change either source calendar.", style = MaterialTheme.typography.bodySmall)
                     if (source.canCreate) TextButton(onClick = {
                         model.setCalendarPreferences(prefs.copy(defaultId =
                             if (prefs.defaultId == source.id) null else source.id))
@@ -3421,7 +3539,7 @@ private fun ManageCalendarsPage(model: HamViewModel, onBack: () -> Unit,
         val choices = listOf("#007F86", "#B7602A", "#385EA7", "#7753A5", "#3D7E4B", "#B64052")
         AlertDialog(onDismissRequest = { colorTarget = null }, title = { Text("${source.name} color") },
             text = { Column {
-                Text("HAM only. The source calendar is not changed.")
+                Text("${BuildConfig.APP_NAME} only. The source calendar is not changed.")
                 choices.chunked(3).forEach { row -> Row { row.forEach { color ->
                     Surface(onClick = {
                         model.setCalendarPreferences(model.calendarPreferences.value.setColor(source.id, color))
@@ -3491,7 +3609,7 @@ private fun SavedGroupsSection(model: HamViewModel) {
                         Checkbox(source.id in selected, onCheckedChange = { checked ->
                             selected = if (checked) selected + source.id else selected - source.id
                         })
-                        Column { Text(source.name); Text(source.source, style = MaterialTheme.typography.bodySmall) }
+                        Column { Text(source.name); Text(source.displaySource, style = MaterialTheme.typography.bodySmall) }
                     }
                 }
                 if (error) Text("Could not save this group. Check its name and selected calendars.",
@@ -3506,7 +3624,7 @@ private fun SavedGroupsSection(model: HamViewModel) {
     }
     removing?.let { group -> AlertDialog(onDismissRequest = { removing = null },
         title = { Text("Remove saved group?") },
-        text = { Text("The group will be removed from HAM. Source calendars and events stay intact.") },
+        text = { Text("The group will be removed from ${BuildConfig.APP_NAME}. Source calendars and events stay intact.") },
         confirmButton = { Button(onClick = {
             if (!model.removeSavedGroup(group.id)) error = true
             removing = null
@@ -3535,7 +3653,7 @@ private fun CalendarDiagnosticsPage(model: HamViewModel, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TextButton(onClick = onBack) { Text("‹ Calendars") }
         Text("Calendar Connection Diagnostics", style = MaterialTheme.typography.headlineSmall)
-        Text("Status is recorded on this device for each calendar. Loaded event counts cover HAM's current date range; they are not server totals.",
+        Text("Status is recorded on this device for each calendar. Loaded event counts cover ${BuildConfig.APP_NAME}'s current date range; they are not server totals.",
             style = MaterialTheme.typography.bodySmall)
         if (sources.isEmpty()) Text("No calendars discovered yet. Connect a source in Settings, then return to review its read status.",
             style = MaterialTheme.typography.bodySmall)
@@ -3591,7 +3709,7 @@ private fun PrivacyConnectionPage(model: HamViewModel, onBack: () -> Unit) {
         TextButton(onClick = onBack) { Text("‹ Settings") }
         Text("Privacy & Connection", style = MaterialTheme.typography.headlineMedium)
         Text("Your Home Assistant. Your information.", style = MaterialTheme.typography.titleMedium)
-        Text("HAM connects to your Home Assistant to show calendars and tasks. TinkerCobble does not host those records.")
+        Text("${BuildConfig.APP_NAME} connects to your Home Assistant to show calendars and tasks. TinkerCobble does not host those records.")
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Text("Connection", style = MaterialTheme.typography.titleMedium)
         Text(if (model.connected.value) "Connected" else "Disconnected")
@@ -3600,7 +3718,7 @@ private fun PrivacyConnectionPage(model: HamViewModel, onBack: () -> Unit) {
             Text(if (ConnectionPolicy.isLocal(model.server.value)) "Local address" else "Remote address")
             Text(if (model.server.value.startsWith("https://")) "HTTPS encrypted connection" else "Local HTTP connection · unencrypted")
             Text("Authorization: ${model.clientId.value}")
-            Text("Home Assistant account: not available to HAM")
+            Text("Home Assistant account: not available to ${BuildConfig.APP_NAME}")
         }
         Text("Last successful connection: ${model.lastConnection.value?.let(dateTime::format) ?: "Not recorded"}")
         Text("Last data refresh: ${model.lastSync.value?.let(dateTime::format) ?: "Not recorded"}")
@@ -3619,12 +3737,12 @@ private fun PrivacyConnectionPage(model: HamViewModel, onBack: () -> Unit) {
         })
         Text("Configured CalDAV/iCloud accounts: ${model.davAccounts.value.size}; ICS feeds: ${model.icsSubscriptions.value.size}")
         Text("Calendar reads needing attention: ${model.failedCalendars.value.size}; pending Home Assistant changes: ${model.haPending.value.size}; pending CalDAV/iCloud changes: ${model.davPending.value.size}")
-        Text("These counts describe HAM's current device view. A granted Android permission does not make every calendar writable, and a cached source does not prove that its server is reachable.",
+        Text("These counts describe ${BuildConfig.APP_NAME}'s current device view. A granted Android permission does not make every calendar writable, and a cached source does not prove that its server is reachable.",
             style = MaterialTheme.typography.bodySmall)
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Text("On this device", style = MaterialTheme.typography.titleMedium)
-        Text("HAM stores your server address and encrypted authorization tokens in private app storage. Android app backup is off.")
-        Text("HAM keeps an encrypted copy of loaded calendars and events for offline viewing. Local unscheduled tasks use separate encrypted device storage; Home Assistant tasks stay in memory. Android app backup is off.")
+        Text("${BuildConfig.APP_NAME} stores your server address and encrypted authorization tokens in private app storage. Android app backup is off.")
+        Text("${BuildConfig.APP_NAME} keeps an encrypted copy of loaded calendars and events for offline viewing. Local unscheduled tasks use separate encrypted device storage; Home Assistant tasks stay in memory. Android app backup is off.")
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = widgetDetails, onCheckedChange = { enabled ->
                 runCatching { HamAgendaWidget.setDetailsEnabled(context, enabled) }
@@ -3640,7 +3758,7 @@ private fun PrivacyConnectionPage(model: HamViewModel, onBack: () -> Unit) {
             OutlinedButton(onClick = { pendingAction = "local" }) { Text("Disconnect on this device") }
             OutlinedButton(onClick = { pendingAction = "revoke" }) { Text("Disconnect & request revocation") }
         }
-        Text("HAM has no TinkerCobble account, ads, or analytics. Home Assistant integrations and remote-access services may handle data under their own policies.")
+        Text("${BuildConfig.APP_NAME} has no TinkerCobble account, ads, or analytics. Home Assistant integrations and remote-access services may handle data under their own policies.")
         Text("Use HTTPS away from home. Private local HTTP is unencrypted.")
     }
     pendingAction?.let { action ->
@@ -3648,7 +3766,7 @@ private fun PrivacyConnectionPage(model: HamViewModel, onBack: () -> Unit) {
             title = { Text(if (action == "clear") "Clear loaded information?" else "Disconnect Home Assistant?") },
             text = { Text(when (action) {
                 "clear" -> "This clears loaded calendars, events, Home Assistant tasks, and the offline calendar copy on this device. Local unscheduled tasks and Home Assistant records stay intact."
-                "revoke" -> "HAM will request token revocation from Home Assistant, then remove this device's connection."
+                "revoke" -> "${BuildConfig.APP_NAME} will request token revocation from Home Assistant, then remove this device's connection."
                 else -> "This removes this device's connection. The Home Assistant authorization may remain active."
             }) },
             confirmButton = { Button(onClick = {
