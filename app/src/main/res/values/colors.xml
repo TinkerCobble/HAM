@@ -1,0 +1,8 @@
+<resources>
+    <color name="launch_background">#FAF5EF</color>
+    <color name="ember_icon_charcoal">#201B19</color>
+    <color name="ember_icon_header">#A54022</color>
+    <color name="ember_icon_outline">#F47C4B</color>
+    <color name="ember_icon_binding">#FFC16A</color>
+    <color name="ember_icon_cream">#FFF1DD</color>
+</resources>

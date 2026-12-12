@@ -249,7 +249,7 @@ internal fun PhotoAppointmentPage(model: HamViewModel, initialUri: Uri?,
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Import appointment list", style = MaterialTheme.typography.headlineSmall)
-        Text("Photos are read on this device. HAM will not save any appointment until you review and select it.")
+        Text("Photos are read on this device. ${BuildConfig.APP_NAME} will not save any appointment until you review and select it.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 enabled = !busy) { Text("Choose photos") }

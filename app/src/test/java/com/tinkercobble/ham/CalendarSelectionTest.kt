@@ -13,6 +13,21 @@ class CalendarSelectionTest {
     private val b = CalendarSource("calendar.voice_appointments", "Appointments", 1, "Provider B")
     private val readOnly = CalendarSource("calendar.scouts", "Scouts", 0)
 
+    @Test fun rebrandedLocalCalendarRetainsPreFingerprintChoices() {
+        val cached = CalendarSource("android:22", "HAM on this device", 7, "HAM local · this device",
+            provider = CalendarProviderKind.ANDROID)
+        val discovered = cached.copy(source = CalendarSource.LOCAL_ANDROID_SOURCE,
+            identityFingerprint = "a".repeat(64))
+        val prefs = CalendarPreferences(favorites = setOf(cached.id), defaultId = cached.id)
+
+        val result = CalendarSelection.reconcileAndroidChoices(prefs, setOf(cached.id),
+            listOf(discovered), listOf(cached), emptyMap())
+
+        assertEquals("CinderDiem local · this device", discovered.displaySource)
+        assertEquals(prefs, result.preferences)
+        assertEquals(setOf(cached.id), result.visibleIds)
+    }
+
     @Test fun managementSectionsNeverPromoteHiddenSources() {
         val prefs = CalendarPreferences(favorites = setOf(a.id), defaultId = a.id,
             recent = listOf(b.id))

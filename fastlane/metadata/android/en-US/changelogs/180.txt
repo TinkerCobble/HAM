@@ -1,0 +1,1 @@
+Add the Minimal Ember date tile from Settings → Appearance. It shows the local weekday and date on your home screen and opens CinderDiem when tapped. The regular app icon uses a matching date-free calendar mark.

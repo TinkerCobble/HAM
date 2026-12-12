@@ -25,6 +25,7 @@ class LocalAndroidCalendarInstrumentedTest {
         try {
             val source = provider.createLocalCalendar()
             assertEquals("HAM local · this device", source.source)
+            assertEquals("${BuildConfig.APP_NAME} local · this device", source.displaySource)
             assertTrue(source.canCreate && source.canUpdate && source.canDelete)
             assertEquals(source.id, provider.createLocalCalendar().id)
             assertEquals(source.id, provider.localCalendar()?.id)

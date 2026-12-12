@@ -1,5 +1,6 @@
 package com.tinkercobble.ham.data
 
+import com.tinkercobble.ham.BuildConfig
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -16,7 +17,7 @@ object IcsSingleEventExport {
     /** A bounded snapshot of displayed occurrences, with fresh UIDs and no provider ownership. */
     fun renderMany(events: List<AgendaEvent>, exportIds: List<UUID>, now: java.time.Instant): ByteArray {
         require(events.size in 1..50 && exportIds.size == events.size) { "Choose 1 to 50 events" }
-        val lines = mutableListOf("BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//TinkerCobble//HAM//EN",
+        val lines = mutableListOf("BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//TinkerCobble//${BuildConfig.APP_NAME}//EN",
             "CALSCALE:GREGORIAN")
         events.forEachIndexed { index, event -> lines += eventLines(event, exportIds[index], now) }
         lines += "END:VCALENDAR"

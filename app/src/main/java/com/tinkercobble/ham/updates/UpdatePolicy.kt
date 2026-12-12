@@ -1,20 +1,21 @@
 package com.tinkercobble.ham.updates
 
+import com.tinkercobble.ham.PublisherLinks
 import java.net.URI
 import java.security.MessageDigest
 
-/** Pure validation for the single HAM release feed and its unit tests. */
+/** Pure validation for the canonical release feed and its unit tests. */
 object UpdatePolicy {
-    const val FEED_URL = "https://tinkercobble.com/ham/update.json"
+    const val FEED_URL = PublisherLinks.UPDATE_FEED
     const val PACKAGE = "com.tinkercobble.ham"
     const val CHANNEL = "ham"
 
     fun validApkUrl(value: String): Boolean = runCatching {
         val uri = URI(value)
-        uri.scheme == "https" && uri.host == "tinkercobble.com" && uri.port == -1 &&
+        uri.scheme == "https" && uri.host == PublisherLinks.HOST && uri.port == -1 &&
             uri.userInfo == null && uri.query == null && uri.fragment == null &&
             uri.rawPath == uri.path &&
-            Regex("/downloads/ham/ham-[0-9]+(?:\\.[0-9]+){1,3}-code[0-9]+\\.apk").matches(uri.path)
+            Regex("${PublisherLinks.APK_DIRECTORY}ham-[0-9]+(?:\\.[0-9]+){1,3}-code[0-9]+\\.apk").matches(uri.path)
     }.getOrDefault(false)
 
     fun validSha256(value: String): Boolean = Regex("[a-fA-F0-9]{64}").matches(value)

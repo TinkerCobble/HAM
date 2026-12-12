@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -26,6 +27,8 @@ import androidx.lifecycle.ViewModelProvider
 import com.tinkercobble.ham.data.AgendaEvent
 import com.tinkercobble.ham.data.CalendarSource
 import com.tinkercobble.ham.data.CalendarView
+import com.tinkercobble.ham.data.QuickAddDraft
+import com.tinkercobble.ham.data.QuickAddDraftStore
 import com.tinkercobble.ham.ui.HamViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -205,7 +208,79 @@ class MonthAgendaInstrumentedTest {
         agenda.performScrollToIndex(0)
         val firstCell = first.format(DateTimeFormatter.ofPattern("EEE, MMM d"))
         compose.onNodeWithContentDescription("$firstCell, 1 events, Past fixture").performClick()
+        compose.onNodeWithText("Close").performClick()
         agenda.performScrollToIndex(2)
         compose.onNodeWithText(first.format(dateHeading)).assertIsDisplayed()
+    }
+
+    @Test fun dayActionsUseTheTappedDateWithOrWithoutEvents() {
+        val day = LocalDate.of(2026, 12, 8)
+        val empty = day.plusDays(1)
+        val source = CalendarSource("calendar.sample", "Sample calendar", 0)
+        val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[HamViewModel::class.java] }
+        compose.waitUntil(10_000) { !model.loading.value }
+        compose.runOnUiThread {
+            model.androidEnabled.value = false
+            check(!model.hasAgendaSource)
+            model.calendars.value = listOf(source)
+            model.events.value = listOf(AgendaEvent(source.id, source.name, "Day actions fixture",
+                day.toString(), empty.toString(), true, "", "", "fixture-day-actions", null))
+        }
+        compose.onNodeWithText("Format").performClick()
+        compose.runOnUiThread {
+            model.calendarView.value = CalendarView.MONTH
+            model.calendarAnchor.value = day.withDayOfMonth(1)
+        }
+        val shortDate = DateTimeFormatter.ofPattern("EEE, MMM d")
+        fun openDay(date: LocalDate, details: String) {
+            compose.onNodeWithTag("calendar-agenda").performScrollToIndex(0)
+            compose.onNodeWithContentDescription("${date.format(shortDate)}, $details").performClick()
+            compose.onNodeWithText(date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy")))
+                .assertIsDisplayed()
+        }
+        fun back() { compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() } }
+
+        openDay(day, "1 events, Day actions fixture")
+        compose.onNodeWithText("Export day as ICS").performClick()
+        compose.onNodeWithText("Save 1 visible event for $day", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+
+        openDay(day, "1 events, Day actions fixture")
+        compose.onNodeWithText("View day agenda").performClick()
+        compose.onNodeWithText("Daily overview").assertIsDisplayed()
+        compose.onNodeWithText(day.format(shortDate)).assertIsDisplayed()
+        compose.onNodeWithText("1 event · 1 all-day · 0 timed").assertIsDisplayed()
+        back()
+        assertEquals("Calendar", compose.runOnIdle { model.activeAgenda.value })
+
+        openDay(empty, "0 events")
+        compose.onNodeWithText("Export day as ICS").assertDoesNotExist()
+        compose.onNodeWithText("Find time").performClick()
+        compose.onNodeWithText(empty.format(shortDate)).assertIsDisplayed()
+        back()
+
+        val store = QuickAddDraftStore(compose.activity)
+        val previousDraft = store.load()
+        val title = "Synthetic draft kept after choosing a different day"
+        try {
+            store.save(QuickAddDraft(title, "", "", day.toString(), true, "09:00", "10:00",
+                empty.plusDays(1).toString(), null, null, "4"))
+            openDay(empty, "0 events")
+            compose.onNodeWithText("Add event").performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() &&
+                    compose.runOnIdle { model.selectedDate.value == empty }
+            }
+            compose.onNodeWithText("Event title").assertExists()
+            back()
+        } finally {
+            if (previousDraft == null) store.clear() else store.save(previousDraft)
+        }
+
+        compose.runOnUiThread { model.calendarView.value = CalendarView.WEEK }
+        val weekDay = day.withDayOfMonth(1)
+        compose.onNodeWithText(weekDay.format(DateTimeFormatter.ofPattern("EEEE, MMM d"))).performClick()
+        compose.onNodeWithText(weekDay.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy")))
+            .assertIsDisplayed()
     }
 }
