@@ -6,6 +6,8 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+val productName = "CinderDiem"
+
 android {
     namespace = "com.tinkercobble.ham"
     compileSdk = 37
@@ -14,10 +16,11 @@ android {
         applicationId = "com.tinkercobble.ham"
         minSdk = 28
         targetSdk = 36
-        versionCode = 178
-        versionName = "0.3.62"
+        versionCode = 180
+        versionName = "0.3.64"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        resValue("string", "app_name", "HAM")
+        resValue("string", "app_name", productName)
+        buildConfigField("String", "APP_NAME", "\"$productName\"")
     }
     buildTypes {
         // A debug APK must never share the signed, data-bearing package identity.

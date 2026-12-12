@@ -1,5 +1,6 @@
 package com.tinkercobble.ham.ui
 
+import com.tinkercobble.ham.BuildConfig
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -116,7 +117,7 @@ fun LocalBackupPage(onBack: () -> Unit) {
         TextButton(onClick = onBack) { Text("‹ Settings") }
         Text("Encrypted local content backup", style = MaterialTheme.typography.headlineMedium)
         Text("Back up local tasks and event templates. Calendar events, connections, tokens, and pending changes are excluded.")
-        Text("Choose a strong passphrase and keep it safe. HAM cannot recover it. Android's file picker chooses the save location.",
+        Text("Choose a strong passphrase and keep it safe. ${BuildConfig.APP_NAME} cannot recover it. Android's file picker chooses the save location.",
             style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(passphrase, { passphrase = it.take(256) }, label = { Text("Backup passphrase") },
             visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)

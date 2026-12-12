@@ -1,5 +1,6 @@
 package com.tinkercobble.ham.auth
 
+import com.tinkercobble.ham.PublisherLinks
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -8,8 +9,8 @@ import java.security.SecureRandom
 import java.util.Base64
 
 object AuthIdentity {
-    const val CLIENT_ID = "https://tinkercobble.com/ham/"
-    const val LEGACY_CLIENT_ID = "https://tinkercobble.com/"
+    const val CLIENT_ID = PublisherLinks.PRODUCT
+    const val LEGACY_CLIENT_ID = PublisherLinks.HOME
 
     fun randomUrlSafe(bytes: Int = 48): String = ByteArray(bytes).also { SecureRandom().nextBytes(it) }
         .let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }

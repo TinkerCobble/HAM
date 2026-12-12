@@ -32,7 +32,7 @@ class SettingsNavigationInstrumentedTest {
         tap("Home Assistant not connected")
         tap("Not connected")
         compose.onNodeWithText("Home Assistant address").assertIsDisplayed()
-        compose.onNodeWithText("Connect HAM to Home Assistant").assertIsDisplayed()
+        compose.onNodeWithText("Connect ${BuildConfig.APP_NAME} to Home Assistant").assertIsDisplayed()
         compose.runOnIdle { assertFalse(model.connected.value); assertNull(model.authRequest.value) }
     }
     @Test fun missingCalendarAndAddFlowReachSpecificSetup() {

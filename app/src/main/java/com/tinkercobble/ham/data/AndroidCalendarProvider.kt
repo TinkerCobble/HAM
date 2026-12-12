@@ -1,5 +1,6 @@
 package com.tinkercobble.ham.data
 
+import com.tinkercobble.ham.BuildConfig
 import android.Manifest
 import android.content.Context
 import android.content.ContentValues
@@ -37,18 +38,18 @@ class AndroidCalendarProvider(private val context: Context) {
             val found = mutableListOf<Long>()
             while (cursor.moveToNext()) found += cursor.getLong(0)
             found
-        } ?: error("Could not check the HAM local calendar")
-        check(ids.size <= 1) { "More than one HAM local calendar exists; review before creating another" }
+        } ?: error("Could not check the ${BuildConfig.APP_NAME} local calendar")
+        check(ids.size <= 1) { "More than one ${BuildConfig.APP_NAME} local calendar exists; review before creating another" }
         val id = ids.singleOrNull() ?: return null
         return calendars().singleOrNull { it.id == "android:$id" }
-            ?: error("HAM local calendar is unavailable; review it in Android calendars")
+            ?: error("${BuildConfig.APP_NAME} local calendar is unavailable; review it in Android calendars")
     }
 
     /** Called only after explicit user action; existing calendars are never auto-selected. */
     @Synchronized fun createLocalCalendar(): CalendarSource {
         check(canRead() && canWrite()) { "Allow Android calendar read and write access first" }
         localCalendar()?.let {
-            check(it.canCreate) { "HAM local calendar is no longer writable" }
+            check(it.canCreate) { "${BuildConfig.APP_NAME} local calendar is no longer writable" }
             return it
         }
         val uri = CalendarContract.Calendars.CONTENT_URI.buildUpon()
@@ -61,7 +62,7 @@ class AndroidCalendarProvider(private val context: Context) {
             put(CalendarContract.Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL)
             put(CalendarContract.Calendars.OWNER_ACCOUNT, LOCAL_ACCOUNT)
             put(CalendarContract.Calendars.NAME, LOCAL_NAME)
-            put(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, "HAM on this device")
+            put(CalendarContract.Calendars.CALENDAR_DISPLAY_NAME, "${BuildConfig.APP_NAME} on this device")
             put(CalendarContract.Calendars.CALENDAR_COLOR, 0xFF00645C.toInt())
             put(CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
                 CalendarContract.Calendars.CAL_ACCESS_OWNER)
@@ -71,10 +72,10 @@ class AndroidCalendarProvider(private val context: Context) {
             put(CalendarContract.Calendars.CAL_SYNC1, UUID.randomUUID().toString())
         }
         val inserted = context.contentResolver.insert(uri, values)
-            ?: error("Android did not create the HAM local calendar")
+            ?: error("Android did not create the ${BuildConfig.APP_NAME} local calendar")
         val insertedId = ContentUris.parseId(inserted)
         return localCalendar()?.takeIf { it.id == "android:$insertedId" && it.canCreate }
-            ?: error("Android did not confirm the HAM local calendar")
+            ?: error("Android did not confirm the ${BuildConfig.APP_NAME} local calendar")
     }
 
     /** Delete only HAM's own empty local Provider calendar after explicit user confirmation. */
@@ -83,7 +84,7 @@ class AndroidCalendarProvider(private val context: Context) {
         val current = localCalendar()
         check(current != null && current.id == source.id &&
             current.identityFingerprint == source.identityFingerprint) {
-            "HAM local calendar identity changed; refresh before removing it"
+            "${BuildConfig.APP_NAME} local calendar identity changed; refresh before removing it"
         }
         val id = providerId(source.id)
         context.contentResolver.query(CalendarContract.Calendars.CONTENT_URI,
@@ -92,29 +93,29 @@ class AndroidCalendarProvider(private val context: Context) {
                 CalendarContract.Calendars.CAL_SYNC1),
             "${CalendarContract.Calendars._ID}=?", arrayOf(id.toString()), null)?.use { cursor ->
             check(cursor.moveToFirst() && !cursor.moveToNext()) {
-                "HAM local calendar is no longer available"
+                "${BuildConfig.APP_NAME} local calendar is no longer available"
             }
             cursor.moveToFirst()
             check(cursor.getString(0) == LOCAL_ACCOUNT &&
                 cursor.getString(1) == CalendarContract.ACCOUNT_TYPE_LOCAL &&
                 cursor.getString(2) == LOCAL_NAME && cursor.getString(3) == LOCAL_ACCOUNT &&
                 !cursor.getString(4).isNullOrBlank()) {
-                "This is not a verified HAM local calendar"
+                "This is not a verified ${BuildConfig.APP_NAME} local calendar"
             }
-        } ?: error("Could not verify the HAM local calendar")
+        } ?: error("Could not verify the ${BuildConfig.APP_NAME} local calendar")
         context.contentResolver.query(CalendarContract.Events.CONTENT_URI,
             arrayOf(CalendarContract.Events._ID),
             "${CalendarContract.Events.CALENDAR_ID}=? AND ${CalendarContract.Events.DELETED}=0",
             arrayOf(id.toString()), null)?.use { cursor ->
             check(!cursor.moveToFirst()) { "Remove this calendar's events before deleting it" }
-        } ?: error("Could not verify that the HAM local calendar is empty")
+        } ?: error("Could not verify that the ${BuildConfig.APP_NAME} local calendar is empty")
         val uri = ContentUris.withAppendedId(CalendarContract.Calendars.CONTENT_URI.buildUpon()
             .appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
             .appendQueryParameter(CalendarContract.Calendars.ACCOUNT_NAME, LOCAL_ACCOUNT)
             .appendQueryParameter(CalendarContract.Calendars.ACCOUNT_TYPE,
                 CalendarContract.ACCOUNT_TYPE_LOCAL).build(), id)
         check(context.contentResolver.delete(uri, null, null) == 1 && localCalendar() == null) {
-            "Android did not confirm HAM local calendar removal"
+            "Android did not confirm ${BuildConfig.APP_NAME} local calendar removal"
         }
     }
 
@@ -868,7 +869,7 @@ class AndroidCalendarProvider(private val context: Context) {
                     cursor.getString(internalNameCol),
                     cursor.getString(cursor.getColumnIndexOrThrow(CalendarContract.Calendars._SYNC_ID)))
                 result += CalendarSource("android:$id", name, features,
-                    if (local) "HAM local · this device" else "Android · $account",
+                    if (local) CalendarSource.LOCAL_ANDROID_SOURCE else "Android · $account",
                     color, CalendarProviderKind.ANDROID, fingerprint, logicalIdentity)
             }
         }

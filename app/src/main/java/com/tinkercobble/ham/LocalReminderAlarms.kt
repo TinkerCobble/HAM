@@ -35,7 +35,7 @@ class LocalReminderAlarms(private val context: Context) {
     /** Exact where Android permits it, otherwise an explicitly disclosed inexact idle-safe alarm. */
     fun schedule(record: LocalReminderRecord): Boolean {
         record.validated()
-        check(notificationAllowed()) { "Allow HAM notifications before saving a local reminder" }
+        check(notificationAllowed()) { "Allow ${BuildConfig.APP_NAME} notifications before saving a local reminder" }
         check(record.triggerAt.isAfter(Instant.now())) { "Reminder time has already passed" }
         val pending = pending(record)
         val exact = Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
@@ -85,6 +85,13 @@ class LocalReminderAlarms(private val context: Context) {
     }
 
     fun reschedule() {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.getNotificationChannel(CHANNEL)?.let { channel ->
+            if (channel.name != CHANNEL_NAME) {
+                channel.name = CHANNEL_NAME
+                manager.createNotificationChannel(channel)
+            }
+        }
         if (!notificationAllowed()) return
         val store = LocalReminderStore(context)
         store.retime().forEach { (old, _) -> cancel(old) }
@@ -157,6 +164,7 @@ class LocalReminderAlarms(private val context: Context) {
         const val ACTION_DISMISSED = "com.tinkercobble.ham.LOCAL_REMINDER_DISMISSED"
         const val EXTRA_ID = "reminder_id"
         const val CHANNEL = "ham-local-reminders"
+        internal const val CHANNEL_NAME = "${BuildConfig.APP_NAME} local calendar reminders"
     }
 }
 
@@ -191,14 +199,14 @@ class LocalReminderReceiver : BroadcastReceiver() {
         }
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(LocalReminderAlarms.CHANNEL,
-            "HAM local calendar reminders", NotificationManager.IMPORTANCE_DEFAULT))
+            LocalReminderAlarms.CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(context, LocalReminderAlarms.CHANNEL)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("HAM calendar reminder")
-            .setContentText("Open HAM to review your calendar.")
+            .setContentTitle("${BuildConfig.APP_NAME} calendar reminder")
+            .setContentText("Open ${BuildConfig.APP_NAME} to review your calendar.")
             .setContentIntent(open)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
@@ -212,7 +220,7 @@ class LocalReminderReceiver : BroadcastReceiver() {
         fun post(context: Context, record: LocalReminderRecord) {
             val manager = context.getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(NotificationChannel(LocalReminderAlarms.CHANNEL,
-                "HAM local calendar reminders", NotificationManager.IMPORTANCE_DEFAULT))
+                LocalReminderAlarms.CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT))
             fun actionPending(action: String) = PendingIntent.getBroadcast(context, 0,
                 Intent(context, LocalReminderReceiver::class.java).setAction(action)
                     .setData(Uri.parse("ham-local-reminder-action:${record.id}:$action"))
@@ -226,7 +234,7 @@ class LocalReminderReceiver : BroadcastReceiver() {
                     Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val public = NotificationCompat.Builder(context, LocalReminderAlarms.CHANNEL)
-                .setSmallIcon(R.mipmap.ic_launcher).setContentTitle("HAM reminder")
+                .setSmallIcon(R.mipmap.ic_launcher).setContentTitle("${BuildConfig.APP_NAME} reminder")
                 .setContentText("Unlock to view your event.").build()
             val lines = PinnedReminderText.lines(record)
             val notification = NotificationCompat.Builder(context, LocalReminderAlarms.CHANNEL)
