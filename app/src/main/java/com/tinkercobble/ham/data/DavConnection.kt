@@ -27,7 +27,7 @@ object DavConnection {
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
     data class DiscoveredCalendar(val url: String, val name: String,
         val canCreate: Boolean = false, val canUpdate: Boolean = false, val canDelete: Boolean = false,
-        val color: String? = null)
+        val color: String? = null, val supportsEvents: Boolean = true, val supportsTasks: Boolean = false)
     data class Discovery(val home: String, val calendars: List<DiscoveredCalendar>)
     data class Resource(val url: String, val etag: String, val ics: ByteArray, val uid: String?)
     data class EventRead(val events: List<AgendaEvent>, val unsupportedRecurring: Int,
@@ -74,8 +74,8 @@ object DavConnection {
         <d:prop><d:current-user-principal/><c:calendar-home-set/></d:prop>
         </d:propfind>""".trimIndent()
     private val listCalendars = """<?xml version="1.0" encoding="utf-8"?>
-        <d:propfind xmlns:d="DAV:" xmlns:i="http://apple.com/ns/ical/">
-        <d:prop><d:displayname/><d:resourcetype/><d:current-user-privilege-set/><i:calendar-color/></d:prop>
+        <d:propfind xmlns:d="DAV:" xmlns:i="http://apple.com/ns/ical/" xmlns:c="urn:ietf:params:xml:ns:caldav">
+        <d:prop><d:displayname/><d:resourcetype/><d:current-user-privilege-set/><i:calendar-color/><c:supported-calendar-component-set/></d:prop>
         </d:propfind>""".trimIndent()
     private fun calendarQuery(range: DateRange): String {
         val format = DateTimeFormatter.ofPattern("yyyyMMdd")
@@ -105,7 +105,7 @@ object DavConnection {
     }
 
     private data class Properties(val principal: String?, val home: String?)
-    private fun document(bytes: ByteArray): org.w3c.dom.Document {
+    internal fun document(bytes: ByteArray): org.w3c.dom.Document {
         // Android's platform parser does not implement every JAXP feature. Decode strictly and
         // reject declarations before parsing, then block external resolution at the builder.
         val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
@@ -128,12 +128,12 @@ object DavConnection {
             document.documentElement.namespaceURI == "DAV:") { "Calendar server did not return DAV discovery" }
         return document
     }
-    private fun Element.direct(namespace: String, name: String): List<Element> {
+    internal fun Element.direct(namespace: String, name: String): List<Element> {
         val nodes = childNodes
         return (0 until nodes.length).mapNotNull { nodes.item(it) as? Element }
             .filter { it.namespaceURI == namespace && it.localName == name }
     }
-    private fun Element.goodProperties(): List<Element> = direct("DAV:", "propstat").mapNotNull { stat ->
+    internal fun Element.goodProperties(): List<Element> = direct("DAV:", "propstat").mapNotNull { stat ->
         val status = stat.direct("DAV:", "status").singleOrNull()?.textContent?.trim().orEmpty()
         if (Regex("^HTTP/1\\.[01] 200(?: |$)", RegexOption.IGNORE_CASE).containsMatchIn(status))
             stat.direct("DAV:", "prop").singleOrNull() else null
@@ -169,15 +169,19 @@ object DavConnection {
             val privileges = props.flatMap { it.direct("DAV:", "current-user-privilege-set") }
                 .flatMap { it.direct("DAV:", "privilege") }
             val write = privileges.any { it.direct("DAV:", "write").isNotEmpty() }
+            val caldav = "urn:ietf:params:xml:ns:caldav"
+            val sets = props.flatMap { it.direct(caldav, "supported-calendar-component-set") }
+            val components = sets.flatMap { it.direct(caldav, "comp") }.map { it.getAttribute("name").uppercase() }
             DiscoveredCalendar(url.toString(), name.take(200),
                 write || privileges.any { it.direct("DAV:", "bind").isNotEmpty() },
                 write || privileges.any { it.direct("DAV:", "write-content").isNotEmpty() },
                 write || privileges.any { it.direct("DAV:", "unbind").isNotEmpty() },
-                color)
+                color, supportsEvents = sets.isEmpty() || "VEVENT" in components,
+                supportsTasks = "VTODO" in components)
         }.distinctBy { it.url }
     }
 
-    private fun responseBytes(response: okhttp3.Response, maximum: Int = 256 * 1024): ByteArray {
+    internal fun responseBytes(response: okhttp3.Response, maximum: Int = 256 * 1024): ByteArray {
         val stream = response.body?.byteStream() ?: error("Calendar server returned no discovery document")
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(8192)
@@ -236,7 +240,7 @@ object DavConnection {
         return Discovery(homeUrl.toString(), found)
     }
 
-    fun listAccount(account: DavAccount, http: OkHttpClient = client): List<DiscoveredCalendar> {
+    fun listAccount(account: DavAccount, http: OkHttpClient = client, tasks: Boolean = false): List<DiscoveredCalendar> {
         val home = normalize(DavKind.CALDAV, account.url)
         if (account.kind == DavKind.ICLOUD) {
             check(home.host == "icloud.com" || home.host.endsWith(".icloud.com")) {
@@ -252,7 +256,7 @@ object DavConnection {
             check(response.code == 207) { "Calendar collection query failed" }
             responseBytes(response)
         }
-        return calendars(bytes, account.kind, home, home)
+        return calendars(bytes, account.kind, home, home).filter { if (tasks) it.supportsTasks else it.supportsEvents }
     }
 
     /** Reads only the requested collection and date range. A recurrence gap is reported to the caller. */
