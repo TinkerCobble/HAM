@@ -9,7 +9,7 @@ import com.tinkercobble.ham.data.CachedAgenda
 import com.tinkercobble.ham.data.CalendarProviderKind
 import com.tinkercobble.ham.data.CalendarSource
 import com.tinkercobble.ham.data.IcsSubscriptions
-import com.tinkercobble.ham.data.WidgetAgenda
+import com.tinkercobble.ham.data.ScheduleWidget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
@@ -21,12 +21,6 @@ import java.time.LocalDate
 
 @RunWith(AndroidJUnit4::class)
 class HamAgendaWidgetInstrumentedTest {
-    private fun snapshot(context: android.content.Context): WidgetAgenda? {
-        val method = HamAgendaWidget::class.java.getDeclaredMethod("snapshot", android.content.Context::class.java)
-        method.isAccessible = true
-        return method.invoke(HamAgendaWidget(), context) as WidgetAgenda?
-    }
-
     @Test fun cachedSelectedFeedDisappearsWhenSubscriptionIsRemoved() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assumeTrue(Build.FINGERPRINT.contains("generic", ignoreCase = true) ||
@@ -46,9 +40,9 @@ class HamAgendaWidgetInstrumentedTest {
                 CalendarProviderKind.ICS)
             assertTrue(prefs.edit().putStringSet("visible", setOf(source.id)).commit())
             cache.save("android-device", CachedAgenda(listOf(source), listOf(event)), day)
-            assertEquals(1, snapshot(context)?.total)
+            assertEquals(1, CalendarWidgetSnapshot.read(context, ScheduleWidget.UPCOMING)?.events?.size)
             store.remove(id)
-            assertEquals(0, snapshot(context)?.total)
+            assertEquals(0, CalendarWidgetSnapshot.read(context, ScheduleWidget.UPCOMING)?.events?.size)
         } finally {
             store.remove(id)
             cache.clear()

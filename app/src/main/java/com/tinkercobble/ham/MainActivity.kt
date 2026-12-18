@@ -80,6 +80,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -192,6 +193,7 @@ import java.util.UUID
 class MainActivity : ComponentActivity() {
     private var sharedScreenshot by mutableStateOf<Uri?>(null)
     private var openPinnedId by mutableStateOf<String?>(null)
+    private var widgetNavigation by mutableStateOf<CalendarWidgetNavigation?>(null)
     private fun acceptReminder(incoming: Intent?) {
         if (incoming?.action == "com.tinkercobble.ham.OPEN_PINNED_REMINDER")
             openPinnedId = incoming.getStringExtra(LocalReminderAlarms.EXTRA_ID)
@@ -211,6 +213,7 @@ class MainActivity : ComponentActivity() {
         }
         acceptShare(intent)
         acceptReminder(intent)
+        widgetNavigation = CalendarWidgetNavigation.parse(intent)
         setContent {
             val model: HamViewModel = viewModel()
             if (BuildConfig.DEBUG && intent.getBooleanExtra("ham_demo_fixture", false)) {
@@ -221,7 +224,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             HamTheme { HamApp(model, sharedScreenshot, { sharedScreenshot = null },
-                openPinnedId, { openPinnedId = null }) }
+                openPinnedId, { openPinnedId = null }, widgetNavigation, { widgetNavigation = null }) }
         }
     }
     override fun onStart() {
@@ -241,6 +244,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         acceptShare(intent)
         acceptReminder(intent)
+        widgetNavigation = CalendarWidgetNavigation.parse(intent)
     }
 }
 
@@ -252,7 +256,8 @@ internal data class EventCopyRequest(val id: java.util.UUID, val draft: IcsImpor
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
-    clearShare: () -> Unit, openPinnedId: String?, clearPinned: () -> Unit) {
+    clearShare: () -> Unit, openPinnedId: String?, clearPinned: () -> Unit,
+    widgetNavigation: CalendarWidgetNavigation?, clearWidgetNavigation: () -> Unit) {
     val context = LocalContext.current
     val activity = context as ComponentActivity
     val scope = rememberCoroutineScope()
@@ -305,6 +310,34 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
     var setupRequested by remember { mutableStateOf(false) }
     val calendarScroll = rememberLazyListState()
     var focusExistingEvent by remember { mutableStateOf<AgendaEvent?>(null) }
+    var widgetEventKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(widgetNavigation) {
+        widgetNavigation?.let { route ->
+            if (route.add) {
+                // Reuse Quick Add, including its existing draft and save protections.
+                if (page != "Quick Add") {
+                    quickAddDate = route.day
+                    quickAddSlot = null
+                    showPage("Quick Add")
+                }
+            } else {
+                model.enterDay(route.day)
+                widgetEventKey = route.eventKey
+                showPage("Today")
+            }
+            clearWidgetNavigation()
+        }
+    }
+    LaunchedEffect(page, widgetEventKey, model.visibleEvents, model.loading.value) {
+        if (page == "Today" && !model.loading.value) {
+            widgetEventKey?.let { key ->
+                focusExistingEvent = model.visibleEvents.firstOrNull {
+                    CalendarWidgetNavigation.eventKey(it) == key
+                }
+                widgetEventKey = null
+            }
+        } else if (page != "Today") widgetEventKey = null
+    }
     var selectedPinnedId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(openPinnedId) {
         if (openPinnedId != null) {
@@ -332,9 +365,11 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
     var permissionNeeded by remember { mutableStateOf(false) }
     var downloadJob by remember { mutableStateOf<Job?>(null) }
     val updateSession = remember { UpdateSessionGate() }
+    val pendingWidgetNavigation by rememberUpdatedState(widgetNavigation)
     DisposableEffect(activity) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_START && (page == "Today" || page == "Calendar")) {
+            if (event == Lifecycle.Event.ON_START && pendingWidgetNavigation == null &&
+                (page == "Today" || page == "Calendar")) {
                 page = "Calendar"
                 pageHistory.clear()
                 model.openAtToday()
@@ -520,7 +555,8 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                 }
                             } else when (page) {
                                 "Today" -> TodayPage(model, ::openCalendars, ::openSetup,
-                                    onExport = { exportDay = it }) { eventCopy = it; showPage("Quick Add") }
+                                    onExport = { exportDay = it }, focusEvent = focusExistingEvent,
+                                    onFocusConsumed = { focusExistingEvent = null }) { eventCopy = it; showPage("Quick Add") }
                                 "Calendar" -> CalendarPage(model, calendarScroll, ::openCalendars,
                                     onCopy = { eventCopy = it; showPage("Quick Add") },
                                     onDayClick = {
@@ -959,7 +995,8 @@ private fun CalendarDayOptions(day: LocalDate, canExport: Boolean, onDismiss: ()
 
 @Composable
 private fun TodayPage(model: HamViewModel, openCalendars: (String?) -> Unit, openSetup: () -> Unit,
-    onExport: (LocalDate) -> Unit, onCopy: (EventCopyRequest) -> Unit) {
+    onExport: (LocalDate) -> Unit, focusEvent: AgendaEvent?, onFocusConsumed: () -> Unit,
+    onCopy: (EventCopyRequest) -> Unit) {
     val dayEvents = IcsDayExport.events(model.visibleEvents, model.selectedDate.value)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(CalendarDisplay.titleForDay(model.selectedDate.value, model.actualToday.value),
@@ -989,7 +1026,8 @@ private fun TodayPage(model: HamViewModel, openCalendars: (String?) -> Unit, ope
             }
         }
     }
-    AgendaContent(model, listOf(model.selectedDate.value), openCalendars, Modifier.fillMaxSize(), false, onCopy)
+    AgendaContent(model, listOf(model.selectedDate.value), openCalendars, Modifier.fillMaxSize(),
+        false, onCopy, focusEvent = focusEvent, onFocusConsumed = onFocusConsumed)
 }
 
 @Composable
@@ -2821,6 +2859,7 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
         SettingsLink("Calendars", "${model.calendars.value.size} available · ${model.calendars.value.count { model.isCalendarVisible(it) }} shown") { manageOpen = true }
         SettingsLink("Connections", if (model.connected.value) "Home Assistant configured · review status" else "Home Assistant not connected") { section = "Connections" }
         SettingsLink("Appearance", "${model.calendarPreferences.value.defaultView.label} · ${model.weekStart.value.label}") { section = "Appearance" }
+        SettingsLink("Widgets", "Choose calendars for Upcoming and Month") { section = "Widgets" }
         SettingsLink("Reminders", "Notification permissions and delivery") { section = "Reminders" }
         SettingsLink("Backup & settings sync", "Backup, restore and device settings") { section = "Backup & settings sync" }
         SettingsLink("Updates", "Version ${BuildConfig.VERSION_NAME} · check for updates") { section = "Updates" }
@@ -2853,6 +2892,9 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
             context.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
                 android.net.Uri.parse("package:${context.packageName}")))
         }
+    }
+    if (section == "Widgets") {
+        CalendarWidgetSettingsContent(model)
     }
     if (section == "Appearance") {
         var pinHint by remember { mutableIntStateOf(0) }
@@ -3703,7 +3745,6 @@ private fun CalendarDiagnosticsPage(model: HamViewModel, onBack: () -> Unit) {
 private fun PrivacyConnectionPage(model: HamViewModel, onBack: () -> Unit) {
     var pendingAction by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    var widgetDetails by remember { mutableStateOf(HamAgendaWidget.detailsEnabled(context)) }
     val dateTime = DateTimeFormatter.ofPattern("MMM d, h:mm a").withZone(ZoneId.systemDefault())
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TextButton(onClick = onBack) { Text("‹ Settings") }
@@ -3743,16 +3784,6 @@ private fun PrivacyConnectionPage(model: HamViewModel, onBack: () -> Unit) {
         Text("On this device", style = MaterialTheme.typography.titleMedium)
         Text("${BuildConfig.APP_NAME} stores your server address and encrypted authorization tokens in private app storage. Android app backup is off.")
         Text("${BuildConfig.APP_NAME} keeps an encrypted copy of loaded calendars and events for offline viewing. Local unscheduled tasks use separate encrypted device storage; Home Assistant tasks stay in memory. Android app backup is off.")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = widgetDetails, onCheckedChange = { enabled ->
-                runCatching { HamAgendaWidget.setDetailsEnabled(context, enabled) }
-                    .onSuccess { widgetDetails = enabled }
-                    .onFailure { model.message.value = "Widget preference could not be saved" }
-            })
-            Text("Show selected event titles and times on the home-screen widget")
-        }
-        Text("The widget shows cached counts by default. If details are enabled, anyone who can see your home screen can read up to three selected events.",
-            style = MaterialTheme.typography.bodySmall)
         if (model.connected.value || model.lastSync.value != null) {
             OutlinedButton(onClick = { pendingAction = "clear" }) { Text("Clear loaded information") }
             OutlinedButton(onClick = { pendingAction = "local" }) { Text("Disconnect on this device") }
