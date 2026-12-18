@@ -4,6 +4,7 @@ import android.os.Bundle
 import com.tinkercobble.ham.data.EventEntryTime
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.graphics.BitmapFactory
@@ -137,7 +138,6 @@ import com.tinkercobble.ham.data.CalendarView
 import com.tinkercobble.ham.data.CalendarDisplay
 import com.tinkercobble.ham.data.WeekStart
 import com.tinkercobble.ham.data.EventGroups
-import com.tinkercobble.ham.data.DailyOverview
 import com.tinkercobble.ham.data.DavKind
 import com.tinkercobble.ham.data.DavOperation
 import com.tinkercobble.ham.data.DavPendingState
@@ -621,7 +621,7 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                 }
                             } else when (page) {
                                 "Today" -> TodayPage(model, ::openCalendars, ::openSetup,
-                                    onExport = { exportDay = it }, focusEvent = focusExistingEvent,
+                                    focusEvent = focusExistingEvent,
                                     onFocusConsumed = { focusExistingEvent = null }) { eventCopy = it; showPage("Quick Add") }
                                 "Calendar" -> CalendarPage(model, calendarScroll, ::openCalendars,
                                     showSidePane = showCalendarList,
@@ -1066,9 +1066,8 @@ private fun CalendarDayOptions(day: LocalDate, canExport: Boolean, onDismiss: ()
 
 @Composable
 private fun TodayPage(model: HamViewModel, openCalendars: (String?) -> Unit, openSetup: () -> Unit,
-    onExport: (LocalDate) -> Unit, focusEvent: AgendaEvent?, onFocusConsumed: () -> Unit,
+    focusEvent: AgendaEvent?, onFocusConsumed: () -> Unit,
     onCopy: (EventCopyRequest) -> Unit) {
-    val dayEvents = IcsDayExport.events(model.visibleEvents, model.selectedDate.value)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(CalendarDisplay.titleForDay(model.selectedDate.value, model.actualToday.value),
             style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
@@ -1078,25 +1077,6 @@ private fun TodayPage(model: HamViewModel, openCalendars: (String?) -> Unit, ope
     DayPicker(model)
     model.activeSavedGroup?.let { Text("Showing group: ${it.name}", style = MaterialTheme.typography.bodySmall) }
     RefreshStatus(model)
-    if (dayEvents.isNotEmpty()) TextButton(onClick = { onExport(model.selectedDate.value) }) {
-        Text("Export displayed day as ICS (${dayEvents.size})")
-    }
-    val overview = DailyOverview.forDay(model.visibleEvents, model.selectedDate.value)
-    val countText = if (overview.total == 0) "No selected events" else
-        "${overview.total} ${if (overview.total == 1) "event" else "events"} · " +
-            "${overview.allDay} all-day · ${overview.timed} timed"
-    Surface(color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
-            Text("Daily overview", style = MaterialTheme.typography.titleSmall)
-            Text(countText, style = MaterialTheme.typography.bodyMedium)
-            overview.nextTimed?.let { next ->
-                Text("Next: ${CalendarDisplay.time(next.start)} · ${next.summary}",
-                    style = MaterialTheme.typography.bodySmall, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
     AgendaContent(model, listOf(model.selectedDate.value), openCalendars, Modifier.fillMaxSize(),
         false, onCopy, focusEvent = focusEvent, onFocusConsumed = onFocusConsumed)
 }
@@ -2956,10 +2936,26 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
         SettingsLink("Add calendar", "Connect an existing source or create a local calendar") { setupOpen = true }
     }
     if (section == "Reminders") {
-        Text("Reminders are chosen on each event. Android controls notification permission and exact alarm access.")
+        Text("Choose a reminder on an event. Android controls how reminders are delivered.")
         SettingsLink("Notification settings", "Open Android notification controls for ${BuildConfig.APP_NAME}") {
-            context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+            val notificationSettings = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                notificationSettings.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+            } else {
+                notificationSettings.putExtra("app_package", context.packageName)
+                notificationSettings.putExtra("app_uid", context.applicationInfo.uid)
+            }
+            try {
+                context.startActivity(notificationSettings)
+            } catch (_: ActivityNotFoundException) {
+                val appInfo = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null))
+                try {
+                    context.startActivity(appInfo)
+                } catch (_: ActivityNotFoundException) {
+                    model.message.value = "Open Android Settings, choose Apps, then ${BuildConfig.APP_NAME}."
+                }
+            }
         }
         if (android.os.Build.VERSION.SDK_INT >= 31) SettingsLink("Alarms & reminders", "Review exact alarm access in Android") {
             context.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
