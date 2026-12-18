@@ -41,6 +41,30 @@ import java.time.format.DateTimeFormatter
 class MonthAgendaInstrumentedTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    @Test fun formatSwitchAnchorsEveryLayoutToToday() {
+        val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[HamViewModel::class.java] }
+        compose.waitUntil(10_000) { !model.loading.value }
+        compose.runOnUiThread {
+            model.androidEnabled.value = false
+            model.calendars.value = listOf(CalendarSource("calendar.format_fixture", "Format fixture", 0))
+        }
+        compose.onNodeWithText("Format").performClick()
+        repeat(CalendarView.entries.size) {
+            val expected = compose.runOnUiThread {
+                model.calendarAnchor.value = LocalDate.now().minusMonths(3)
+                model.selectMonthDay(model.calendarAnchor.value.plusDays(2))
+                model.calendarView.value.next()
+            }
+            compose.onNodeWithText("Format").performClick()
+            compose.runOnUiThread {
+                assertEquals(expected, model.calendarView.value)
+                assertEquals(LocalDate.now(), model.calendarAnchor.value)
+                assertEquals(LocalDate.now(), model.selectedDate.value)
+                assertEquals(LocalDate.now(), model.monthSelectedDate)
+            }
+        }
+    }
+
     @Test fun monthGridShowsEveryEventAndGrowsTheWeek() {
         val date = LocalDate.of(2026, 12, 1)
         val source = CalendarSource("calendar.sample", "Sample calendar", 0)

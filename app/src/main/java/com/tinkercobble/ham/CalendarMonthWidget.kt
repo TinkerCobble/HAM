@@ -10,12 +10,15 @@ import android.text.style.ForegroundColorSpan
 import android.view.View
 import android.util.SizeF
 import android.widget.RemoteViews
+import com.tinkercobble.ham.data.AgendaEvent
+import com.tinkercobble.ham.data.CalendarDisplay
 import com.tinkercobble.ham.data.MonthLayout
 import com.tinkercobble.ham.data.ScheduleWidget
 import com.tinkercobble.ham.data.WeekStartPreferenceStore
 import com.tinkercobble.ham.data.WidgetDay
 import com.tinkercobble.ham.data.WidgetSchedule
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -46,7 +49,9 @@ class CalendarMonthWidget : ScheduleWidgetProvider() {
         today: LocalDate = LocalDate.now()): RemoteViews {
         val views = base(context)
         val firstDay = WeekStartPreferenceStore(context).load().firstDay()
-        val details = CalendarWidgetSettings(context).showDetails(ScheduleWidget.MONTH)
+        val settings = CalendarWidgetSettings(context)
+        val showTitles = settings.showDetails(ScheduleWidget.MONTH)
+        val showTimes = settings.monthShowsTimes()
         val weekDays = RemoteViews(context.packageName, R.layout.calendar_widget_weekdays)
         MonthLayout.weekdays(firstDay).forEach { day ->
             val cell = RemoteViews(context.packageName, R.layout.calendar_widget_weekday)
@@ -58,49 +63,80 @@ class CalendarMonthWidget : ScheduleWidgetProvider() {
         views.addView(R.id.widget_month_weeks, weekDays)
         val dates = WidgetSchedule.monthDates(today, firstDay)
         val days = WidgetSchedule.days(snapshot?.events.orEmpty(), dates)
-        days.chunked(7).forEach { week ->
+        val weeks = days.chunked(7)
+        val fontScale = context.resources.configuration.fontScale.coerceAtLeast(1f)
+        // Android supplies the widget's available size. Budget event rows after the
+        // heading, weekday strip, footer, day number, and margins in each week.
+        val eventHeight = (height - 62) / weeks.size - 7 - (14 * fontScale).toInt()
+        val titleLines = if (eventHeight >= 70 * fontScale) 2 else 1
+        val titleHeight = (titleLines * 13 * fontScale).toInt() + 1
+        val timeHeight = (12 * fontScale).toInt()
+        val overflowHeight = (10 * fontScale).toInt()
+        val available = if (showTitles && width >= 210) eventHeight else 0
+        weeks.forEach { week ->
             val row = RemoteViews(context.packageName, R.layout.calendar_widget_week)
             week.forEach { day ->
                 row.addView(R.id.widget_week_cells, dayCell(context, day, today,
-                    snapshot?.colors.orEmpty(), details && width >= 335 && height >= 230))
+                    snapshot?.colors.orEmpty(), available, titleLines, titleHeight,
+                    if (showTimes) timeHeight else 0, overflowHeight))
             }
             views.addView(R.id.widget_month_weeks, row)
         }
         views.setTextViewText(R.id.widget_saved, widgetStatus(snapshot) ?: snapshot.widgetSavedLabel())
-        if (height >= 290 && snapshot?.hasSelectedCalendars == true) {
-            val events = days.first { it.date == today }.events
-            val summary = when {
-                events.isEmpty() -> "Today · No events"
-                details -> "Today · " + events.take(2).joinToString(" · ", transform = WidgetSchedule::title)
-                events.size == 1 -> "Today · 1 event"
-                else -> "Today · ${events.size} events"
-            }
-            views.setTextViewText(R.id.widget_month_agenda, summary)
-            views.setViewVisibility(R.id.widget_month_agenda, View.VISIBLE)
-            views.setOnClickPendingIntent(R.id.widget_month_agenda, CalendarWidgetNavigation.openDay(context, today))
-        }
         return views
     }
 
     private fun dayCell(context: Context, day: WidgetDay, today: LocalDate, colors: Map<String, String>,
-        showTitle: Boolean): RemoteViews {
+        eventHeight: Int, titleLines: Int, titleHeight: Int, timeHeight: Int,
+        overflowHeight: Int): RemoteViews {
         val cell = RemoteViews(context.packageName, R.layout.calendar_widget_day)
         if (day.date == today) cell.setInt(R.id.widget_day, "setBackgroundResource", R.drawable.calendar_widget_today)
         if (day.date.month != today.month) cell.setTextColor(R.id.widget_day_number, Color.rgb(184, 159, 146))
         cell.setTextViewText(R.id.widget_day_number, day.date.dayOfMonth.toString())
+        if (eventHeight >= titleHeight && day.events.isNotEmpty()) {
+            var remaining = eventHeight
+            var displayed = 0
+            val candidates = day.events.take(4)
+            for (event in candidates) {
+                val hasMore = displayed + 1 < day.events.size
+                val reserve = if (hasMore && displayed > 0) overflowHeight else 0
+                if (remaining < titleHeight + reserve) break
+                val localStart = AgendaEvent.instant(event.start)?.atZone(ZoneId.systemDefault())
+                val timeFits = timeHeight > 0 && !event.allDay && localStart?.toLocalDate() == day.date &&
+                    remaining >= titleHeight + timeHeight + reserve
+                cell.addView(R.id.widget_day_list, eventView(context, event,
+                    widgetColor(colors[event.calendarId]), titleLines, timeFits))
+                remaining -= titleHeight + if (timeFits) timeHeight else 0
+                displayed++
+            }
+            if (day.events.size > displayed && remaining >= overflowHeight) {
+                cell.setTextViewText(R.id.widget_day_overflow, "+${day.events.size - displayed}")
+                cell.setViewVisibility(R.id.widget_day_overflow, View.VISIBLE)
+            }
+        } else if (day.events.isNotEmpty()) {
+            cell.setTextViewText(R.id.widget_day_dots, dots(day, colors))
+            cell.setViewVisibility(R.id.widget_day_dots, View.VISIBLE)
+        }
         cell.setContentDescription(R.id.widget_day,
             day.date.format(DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL)) +
-                if (day.events.isEmpty()) "" else ", ${day.events.size} events")
-        val eventLabel = if (showTitle && day.events.isNotEmpty()) {
-            val event = day.events.first()
-            cell.setTextColor(R.id.widget_day_events, widgetColor(colors[event.calendarId]))
-            WidgetSchedule.title(event)
-        } else dots(day, colors)
-        cell.setTextViewText(R.id.widget_day_events, eventLabel)
-        cell.setViewVisibility(R.id.widget_day_events, if (eventLabel.isEmpty()) View.GONE else View.VISIBLE)
+                when (day.events.size) { 0 -> ""; 1 -> ", 1 event"; else -> ", ${day.events.size} events" })
         cell.setOnClickPendingIntent(R.id.widget_day, CalendarWidgetNavigation.openDay(context, day.date))
         return cell
     }
+
+    private fun eventView(context: Context, event: AgendaEvent, color: Int,
+        titleLines: Int, showTimes: Boolean): RemoteViews =
+        RemoteViews(context.packageName, R.layout.calendar_widget_day_event).apply {
+            val label = SpannableString("• " + WidgetSchedule.title(event)).apply {
+                setSpan(ForegroundColorSpan(color), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            setTextViewText(R.id.widget_event_title, label)
+            setInt(R.id.widget_event_title, "setMaxLines", titleLines)
+            if (showTimes) {
+                setTextViewText(R.id.widget_event_time, CalendarDisplay.time(event.start))
+                setViewVisibility(R.id.widget_event_time, View.VISIBLE)
+            }
+        }
 
     private fun dots(day: WidgetDay, colors: Map<String, String>): CharSequence {
         val visible = day.events.map { widgetColor(colors[it.calendarId]) }.distinct().take(3)
@@ -116,8 +152,6 @@ class CalendarMonthWidget : ScheduleWidgetProvider() {
             RemoteViews(context.packageName, R.layout.calendar_month_widget).apply {
                 // A launcher can reapply these actions to the existing widget instead of inflating it.
                 removeAllViews(R.id.widget_month_weeks)
-                setTextViewText(R.id.widget_month_agenda, "")
-                setViewVisibility(R.id.widget_month_agenda, View.GONE)
             }
     }
 }

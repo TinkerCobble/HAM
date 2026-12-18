@@ -134,7 +134,11 @@ class HomeAssistantClient(context: Context) {
 
     suspend fun calendars(): List<CalendarSource> {
         val array = JSONArray(request("/api/calendars"))
-        val states = JSONArray(request("/api/states"))
+        // Entity metadata supplies optional colors and write capabilities. A valid
+        // calendar list can still be read when this separate endpoint fails.
+        val states = try { JSONArray(request("/api/states")) }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { JSONArray() }
         val features = mutableMapOf<String, Int>()
         val colors = mutableMapOf<String, String>()
         for (i in 0 until states.length()) {
@@ -194,7 +198,7 @@ class HomeAssistantClient(context: Context) {
         } }.awaitAll()
         for ((source, outcome) in reads) {
             outcome.onSuccess { results += it; succeeded += source.id }
-                .onFailure { failed[source.id] = it.message ?: "Request failed" }
+                .onFailure { failed[source.id] = CalendarReadError.from(it).label }
         }
         EventRead(distinctEvents(results), succeeded, failed)
     }

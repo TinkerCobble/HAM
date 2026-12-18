@@ -154,6 +154,15 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
             }
         } catch (_: Exception) { message.value = "Could not save Offline setting" }
     }
+    private val widgetSettings = com.tinkercobble.ham.CalendarWidgetSettings(application)
+    val monthShowsTimes = androidx.compose.runtime.mutableStateOf(widgetSettings.monthShowsTimes())
+    fun setMonthShowsTimes(enabled: Boolean): Boolean {
+        if (!widgetSettings.setMonthShowsTimes(enabled)) return false
+        monthShowsTimes.value = enabled
+        updateWidget()
+        return true
+    }
+
     var weekStart = androidx.compose.runtime.mutableStateOf(weekStartStore.load())
         private set
     fun setWeekStart(value: com.tinkercobble.ham.data.WeekStart) {
@@ -1373,8 +1382,16 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
         savePosition()
         refresh()
     }
-    fun cycleCalendarView() {
-        setView(calendarView.value.next())
+    fun showTodayInFormat(nextFormat: Boolean) {
+        val format = if (nextFormat) calendarView.value.next() else calendarPreferences.value.defaultView
+        val current = LocalDate.now()
+        actualToday.value = current
+        calendarAnchor.value = current
+        selectedDate.value = current
+        monthDayOverride.value = null
+        dayBrowsing.value = false
+        activeAgenda.value = "Calendar"
+        setView(format)
     }
     fun setDefaultCalendarView(value: CalendarView) {
         setCalendarPreferences(calendarPreferences.value.copy(defaultView = value, view = calendarView.value))
@@ -1544,6 +1561,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
             var androidDiscoverySucceeded = false
             var icsDiscoverySucceeded = false
             var hasIcsSubscriptions = false
+            var providerReadIssue: String? = null
             val failures = mutableMapOf<String, String>()
             val succeeded = mutableSetOf<String>()
             val received = mutableListOf<AgendaEvent>()
@@ -1556,13 +1574,19 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
                 try {
                     haSources = client.calendars()
                     haDiscoverySucceeded = true
-                    val read = client.readEvents(haSources, range.start, range.endExclusive)
+                    val needed = activeGroupIds(haSources) + availabilityIds.value
+                    val relevant = haSources.filter { isCalendarVisible(it) || it.id in needed }
+                    val read = client.readEvents(relevant, range.start, range.endExclusive)
                     succeeded += read.succeeded
                     received += read.events
                     failures += read.failed
                 } catch (e: CancellationException) { throw e }
-                catch (_: Exception) {
-                    priorHa.forEach { failures[it.id] = "Home Assistant unavailable" }
+                catch (e: Exception) {
+                    val needed = activeGroupIds(priorHa) + availabilityIds.value
+                    val problem = com.tinkercobble.ham.data.CalendarReadError.from(e).label
+                    priorHa.filter { isCalendarVisible(it) || it.id in needed }
+                        .forEach { failures[it.id] = problem }
+                    providerReadIssue = "Home Assistant calendars: $problem"
                 }
             } else if (!client.connected) haSources = emptyList()
             if (androidEnabled.value && androidPermissionGranted.value) {
@@ -1602,13 +1626,18 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
                         androidVisibleIds.value = reconciled.visibleIds
                     }
                     val groupIds = activeGroupIds(androidSources)
-                    received += withContext(Dispatchers.IO) { androidProvider.events(
-                        androidSources.filter { it.id in androidVisibleIds.value ||
-                            it.id in availabilityIds.value || it.id in groupIds }, range) }
-                    succeeded += androidSources.map { it.id }
+                    val selected = androidSources.filter { it.id in androidVisibleIds.value ||
+                        it.id in availabilityIds.value || it.id in groupIds }
+                    received += withContext(Dispatchers.IO) { androidProvider.events(selected, range) }
+                    succeeded += selected.map { it.id }
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) {
-                    priorAndroid.forEach { failures[it.id] = "Android calendar unavailable" }
+                    (priorAndroid + androidSources).distinctBy { it.id }.filter {
+                        isCalendarVisible(it) || it.id in availabilityIds.value || it.id in activeGroupIds(androidSources)
+                    }.forEach { failures[it.id] = "Android calendar unavailable" }
+                    if (priorAndroid.isEmpty() && androidSources.isEmpty()) {
+                        providerReadIssue = "Android calendars could not be read"
+                    }
                 }
             } else { androidSources = emptyList(); hamLocalCalendarId.value = null }
             val davAccountsNow = withContext(Dispatchers.IO) { davStore.accounts() }
@@ -1630,10 +1659,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
                         davVisibleIds.value + availabilityIds.value + groupIds)
                     for ((collection, source) in collections.zip(discovered)) {
                         if (source.id !in davVisibleIds.value && source.id !in availabilityIds.value &&
-                            source.id !in groupIds) {
-                            succeeded += source.id
-                            continue
-                        }
+                            source.id !in groupIds) continue
                         try {
                             val read = withContext(Dispatchers.IO) {
                                 DavConnection.readEvents(account, collection, source, range) }
@@ -1822,10 +1848,11 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
             message.value = when {
                 offlineNow -> "Offline: showing saved calendars and local device events"
                 cacheSaveFailed -> "Calendar updated, but offline copy could not be saved"
+                providerReadIssue != null -> "$providerReadIssue. Saved events are shown when available."
                 failures.isEmpty() -> "Calendars updated"
                 partialDavIds.isNotEmpty() && failures.size == partialDavIds.size ->
                     "Some CalDAV items could not be read; available events updated"
-                else -> "${failures.size} calendar${if (failures.size == 1) "" else "s"} could not load"
+                else -> "${failures.size} calendar${if (failures.size == 1) "" else "s"} could not refresh. Saved events are shown when available."
             }
             if (succeeded.isNotEmpty() && !offlineNow) {
                 lastSync.value = Instant.now()
@@ -1834,7 +1861,9 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
                     .putLong("last_connection", lastConnection.value!!.toEpochMilli()).apply()
             }
         } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { if (refreshGeneration.accepts(serial)) message.value = e.message ?: "Could not load calendars" }
+        catch (_: Exception) {
+            if (refreshGeneration.accepts(serial)) message.value = "Could not refresh calendars. Saved events are shown when available."
+        }
         finally { if (refreshGeneration.accepts(serial)) loading.value = false }
         } }
     }
