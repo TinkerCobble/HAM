@@ -184,7 +184,7 @@ internal fun MonthGrid(model: HamViewModel, onDayClick: (LocalDate) -> Unit) {
                             .map { it.first() } else emptyList(),
                     )
                 }
-                MonthWeek(days, dateFormat, roomy, onDayClick) { event ->
+                MonthWeek(days, dateFormat, roomy, model.monthShowsTimes.value, onDayClick) { event ->
                     calendarColor(model, event.calendarId, sources[event.calendarId]?.haColor)
                 }
             }
@@ -205,6 +205,7 @@ private fun MonthWeek(
     days: List<MonthDay>,
     dateFormat: DateTimeFormatter,
     roomy: Boolean,
+    showTimes: Boolean,
     onSelect: (LocalDate) -> Unit,
     eventColor: @Composable (AgendaEvent) -> Color,
 ) {
@@ -217,7 +218,7 @@ private fun MonthWeek(
         }
         // Measure wrapped titles and times at the same pixel width used to draw them.
         val heights = subcompose("day heights") {
-            days.forEach { day -> MonthDayContent(day, roomy, eventColor) }
+            days.forEach { day -> MonthDayContent(day, roomy, showTimes, eventColor) }
         }.mapIndexed { index, measurable ->
             val width = dayWidths[index]
             measurable.measure(Constraints(minWidth = width, maxWidth = width)).height
@@ -246,7 +247,7 @@ private fun MonthWeek(
                         else -> colors.surfaceContainerLow
                     },
                 ) {
-                    MonthDayContent(day, roomy, eventColor)
+                    MonthDayContent(day, roomy, showTimes, eventColor)
                 }
             }
         }.mapIndexed { index, measurable ->
@@ -263,7 +264,7 @@ private fun MonthWeek(
 }
 
 @Composable
-private fun MonthDayContent(day: MonthDay, roomy: Boolean, eventColor: @Composable (AgendaEvent) -> Color) {
+private fun MonthDayContent(day: MonthDay, roomy: Boolean, showTimes: Boolean, eventColor: @Composable (AgendaEvent) -> Color) {
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth().padding(horizontal = if (roomy) 7.dp else 3.dp, vertical = 5.dp),
@@ -282,12 +283,12 @@ private fun MonthDayContent(day: MonthDay, roomy: Boolean, eventColor: @Composab
                 else -> colors.onSurfaceVariant
             },
         )
-        day.events.forEach { event -> MonthGridEvent(event, eventColor(event), roomy) }
+        day.events.forEach { event -> MonthGridEvent(event, eventColor(event), roomy, showTimes) }
     }
 }
 
 @Composable
-private fun MonthGridEvent(event: AgendaEvent, accent: Color, roomy: Boolean) {
+private fun MonthGridEvent(event: AgendaEvent, accent: Color, roomy: Boolean, showTimes: Boolean) {
     val scheme = MaterialTheme.colorScheme
     val titleStyle = MaterialTheme.typography.bodySmall.copy(
         fontSize = if (roomy) 12.sp else 10.sp, lineHeight = if (roomy) 15.sp else 12.sp,
@@ -308,7 +309,7 @@ private fun MonthGridEvent(event: AgendaEvent, accent: Color, roomy: Boolean) {
             Box(Modifier.padding(top = 4.dp).size(5.dp).background(accent, CircleShape))
             Column(Modifier.weight(1f)) {
                 Text(event.summary, style = titleStyle, color = scheme.onSurface)
-                if (roomy) Text(CalendarDisplay.time(event.start), style = MaterialTheme.typography.labelSmall,
+                if (showTimes) Text(CalendarDisplay.time(event.start), style = MaterialTheme.typography.labelSmall,
                     color = scheme.onSurfaceVariant)
             }
         }

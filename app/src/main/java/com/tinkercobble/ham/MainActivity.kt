@@ -271,29 +271,26 @@ private fun TodayCalendarButton(date: LocalDate, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            modifier = Modifier.size(43.dp).clearAndSetSemantics { },
+            modifier = Modifier.size(46.dp).clearAndSetSemantics { },
             shape = RoundedCornerShape(8.dp),
             color = colors.surfaceVariant,
             border = BorderStroke(1.dp, colors.primary),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
-                    Modifier.fillMaxWidth().weight(1f).background(colors.primary),
+                    Modifier.fillMaxWidth().height(13.dp).background(colors.primary),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(month, color = colors.onPrimary, fontSize = with(density) { 9.dp.toSp() },
-                        lineHeight = with(density) { 10.dp.toSp() },
+                    Text(month, color = colors.onPrimary, fontSize = with(density) { 10.dp.toSp() },
+                        lineHeight = with(density) { 11.dp.toSp() },
                         fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
-                Row(
-                    Modifier.weight(1.6f).padding(horizontal = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(weekday, color = colors.onSurfaceVariant, fontSize = with(density) { 8.dp.toSp() },
-                        lineHeight = with(density) { 10.dp.toSp() }, maxLines = 1)
-                    Text(day, color = colors.onSurface, fontSize = with(density) { 14.dp.toSp() },
-                        lineHeight = with(density) { 16.dp.toSp() }, fontWeight = FontWeight.Bold, maxLines = 1)
+                Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center) {
+                    Text(weekday, color = colors.onSurfaceVariant, fontSize = with(density) { 10.dp.toSp() },
+                        lineHeight = with(density) { 11.dp.toSp() }, maxLines = 1)
+                    Text(day, color = colors.onSurface, fontSize = with(density) { 17.dp.toSp() },
+                        lineHeight = with(density) { 18.dp.toSp() }, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
         }
@@ -396,8 +393,10 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
     fun navigate(destination: String) {
         when (destination) {
             "Today" -> model.enterToday()
-            "Calendar" -> if (page == "Calendar") model.cycleCalendarView()
-                else model.enterCalendar()
+            "Calendar" -> {
+                model.showTodayInFormat(nextFormat = page == "Calendar")
+                scope.launch { calendarScroll.scrollToItem(0) }
+            }
         }
         showPage(destination)
     }
@@ -2947,6 +2946,9 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
         var pinHint by remember { mutableIntStateOf(0) }
         SettingsLink("Default view", model.calendarPreferences.value.defaultView.label) { appearanceChoice = "Default view" }
         SettingsLink("Week starts", model.weekStart.value.label) { appearanceChoice = "Week starts" }
+        WidgetCheckbox("Show event times in Month", model.monthShowsTimes.value) { checked ->
+            if (!model.setMonthShowsTimes(checked)) model.message.value = "Could not save Month display setting"
+        }
         Text("Times follow your locale: ${com.tinkercobble.ham.data.EventEntryTime.display(java.time.LocalTime.of(15, 30))}", style = MaterialTheme.typography.bodySmall)
         OutlinedButton(onClick = {
             val requested = runCatching { DateIconWidget.requestPin(context) }.getOrDefault(false)
@@ -3773,6 +3775,10 @@ private fun CalendarDiagnosticsPage(model: HamViewModel, onBack: () -> Unit) {
                         diagnostic?.latestAttemptSucceeded == true -> "Last attempt succeeded"
                         else -> "No read result recorded"
                     })
+                    model.failedCalendars.value[source.id]?.let { reason ->
+                        Text("This refresh: ${com.tinkercobble.ham.data.CalendarReadError.from(reason).label}",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                     Text("Last successful read: ${diagnostic?.lastSuccess?.let(dateTime::format) ?: "Not recorded"}")
                     if (diagnostic?.lastError != null) Text("Last issue: ${diagnostic.lastError.label}" +
                         (diagnostic.lastErrorAt?.let { " · ${dateTime.format(it)}" } ?: ""))

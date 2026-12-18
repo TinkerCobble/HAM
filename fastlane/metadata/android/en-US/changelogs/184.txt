@@ -1,0 +1,1 @@
+See event names on the Month widget and choose whether to show times. Tap a date to open its day. Format starts at today, and the app header stacks the weekday above the day number. Calendar refreshes report the affected providers more clearly.
