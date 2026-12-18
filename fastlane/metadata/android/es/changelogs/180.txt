@@ -1,0 +1,1 @@
+HAM ahora se llama CinderDiem. Añade el widget Minimal Ember desde Apariencia, toca un día del calendario para ver sus acciones y vuelve a la agenda después de usar la opción de añadir rápidamente.

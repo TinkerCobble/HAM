@@ -1,0 +1,3 @@
+CinderDiem reúne calendarios, agenda y recordatorios en Android. Consulta tus eventos por día, mes, tres días o siete días. Elige los calendarios que quieres ver, busca huecos libres y añade eventos cuando el calendario permita editarlo. Puedes consultar sin conexión los eventos cargados previamente.
+
+Conecta los calendarios de Android, tu servidor Home Assistant, CalDAV o calendarios ICS de solo lectura. Los recordatorios locales funcionan en el dispositivo. La sincronización opcional de preferencias usa el servidor que elijas.
