@@ -1,0 +1,1 @@
+Jump to today's visible week in Month, even when earlier weeks fill the screen. The top-left date tile returns to today in your current calendar format.

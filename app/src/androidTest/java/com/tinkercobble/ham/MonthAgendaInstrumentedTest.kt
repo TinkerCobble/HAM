@@ -65,6 +65,37 @@ class MonthAgendaInstrumentedTest {
         }
     }
 
+    @Test fun todayTileScrollsMonthToTheCurrentWeekAndKeepsTheFormat() {
+        val today = LocalDate.now()
+        org.junit.Assume.assumeTrue(today.dayOfMonth >= 8)
+        val source = CalendarSource("calendar.today_fixture", "Today fixture", 0)
+        val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[HamViewModel::class.java] }
+        compose.waitUntil(10_000) { !model.loading.value }
+        compose.runOnUiThread {
+            model.androidEnabled.value = false
+            model.calendars.value = listOf(source)
+            val early = today.withDayOfMonth(1)
+            model.events.value = (1..40).map { index ->
+                AgendaEvent(source.id, source.name, "Fixture event $index with a title for a tall week",
+                    early.toString(), early.plusDays(1).toString(), true, "", "", "fixture-$index", null)
+            }
+            model.calendarView.value = CalendarView.MONTH
+            model.calendarAnchor.value = today.minusMonths(2)
+        }
+        compose.onNodeWithText("Format").performClick()
+        compose.runOnUiThread {
+            model.calendarView.value = CalendarView.MONTH
+            model.calendarAnchor.value = today.minusMonths(2)
+        }
+        compose.onNodeWithContentDescription("Go to today").performClick()
+        compose.runOnUiThread {
+            assertEquals(CalendarView.MONTH, model.calendarView.value)
+            assertEquals(today, model.calendarAnchor.value)
+        }
+        val label = today.format(DateTimeFormatter.ofPattern("EEE, MMM d"))
+        compose.onNodeWithContentDescription("$label, 0 events").assertIsDisplayed()
+    }
+
     @Test fun monthGridShowsEveryEventAndGrowsTheWeek() {
         val date = LocalDate.of(2026, 12, 1)
         val source = CalendarSource("calendar.sample", "Sample calendar", 0)

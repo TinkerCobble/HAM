@@ -44,21 +44,28 @@ abstract class ScheduleWidgetProvider : AppWidgetProvider() {
             Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_MY_PACKAGE_REPLACED)
 
         fun requestAll(context: Context) {
-            request(context, ScheduleWidget.UPCOMING)
-            request(context, ScheduleWidget.MONTH)
+            ScheduleWidget.entries.forEach { request(context, it) }
         }
 
+        internal fun provider(widget: ScheduleWidget): Class<out ScheduleWidgetProvider> = when (widget) {
+            ScheduleWidget.UPCOMING -> HamAgendaWidget::class.java
+            ScheduleWidget.MONTH -> CalendarMonthWidget::class.java
+            ScheduleWidget.WEEKS -> CalendarWeeksWidget::class.java
+        }
+
+        internal fun isPinned(context: Context, widget: ScheduleWidget): Boolean =
+            AppWidgetManager.getInstance(context)
+                .getAppWidgetIds(ComponentName(context, provider(widget))).isNotEmpty()
+
         internal fun request(context: Context, widget: ScheduleWidget, clear: Boolean = false) {
-            val provider = when (widget) {
-                ScheduleWidget.UPCOMING -> HamAgendaWidget::class.java
-                ScheduleWidget.MONTH -> CalendarMonthWidget::class.java
-            }
+            val provider = provider(widget)
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, provider))
             if (ids.isEmpty()) return
             if (clear) manager.updateAppWidget(ids, when (widget) {
                 ScheduleWidget.UPCOMING -> HamAgendaWidget.base(context)
-                ScheduleWidget.MONTH -> CalendarMonthWidget.base(context)
+                ScheduleWidget.MONTH -> CalendarGridWidget.base(context, R.layout.calendar_month_widget)
+                ScheduleWidget.WEEKS -> CalendarGridWidget.base(context, R.layout.calendar_weeks_widget)
             })
             context.sendBroadcast(Intent(context, provider).apply {
                 action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
