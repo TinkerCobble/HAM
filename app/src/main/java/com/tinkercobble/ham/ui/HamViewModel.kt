@@ -159,6 +159,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
     fun setWeekStart(value: com.tinkercobble.ham.data.WeekStart) {
         weekStartStore.save(value)
         weekStart.value = value
+        updateWidget()
         try {
             if (preferenceSync.recordWeekStart(value) && !offline.value) syncGlobalSettings()
         } catch (_: Exception) {

@@ -9,13 +9,15 @@ import org.json.JSONObject
 import java.io.File
 import java.security.KeyStore
 import java.time.LocalDate
+import java.time.Instant
 import java.time.temporal.ChronoUnit
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-data class CachedAgenda(val calendars: List<CalendarSource>, val events: List<AgendaEvent>)
+data class CachedAgenda(val calendars: List<CalendarSource>, val events: List<AgendaEvent>,
+    val savedAt: Instant? = null)
 
 /** The last loaded event ranges are private, Keystore-encrypted, and excluded from Android backup. */
 class AgendaCache(context: Context) {
@@ -63,7 +65,8 @@ class AgendaCache(context: Context) {
                 if (it.isNull("rrule")) null else it.optString("rrule").ifBlank { null },
                 it.optBoolean("recurrence_known", false)) }
         } }
-        CachedAgenda(calendars, events)
+        CachedAgenda(calendars, events,
+            data.optLong("saved_at").takeIf { it > 0 }?.let(Instant::ofEpochMilli))
         } catch (_: Exception) { null } }
     }
 
@@ -85,6 +88,7 @@ class AgendaCache(context: Context) {
             .put("rrule", event.rrule).put("recurrence_known", event.recurrenceKnown)
             .put("provider", event.provider.name)) }
         val value = JSONObject().put("version", 1).put("server", server)
+            .put("saved_at", Instant.now().toEpochMilli())
             .put("calendars", calendars).put("events", events).toString().toByteArray(Charsets.UTF_8)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
