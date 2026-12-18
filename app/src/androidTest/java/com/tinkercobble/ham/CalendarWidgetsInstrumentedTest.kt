@@ -81,8 +81,8 @@ class CalendarWidgetsInstrumentedTest {
                 val compactGrid = narrow.findViewById<ViewGroup>(R.id.widget_month_weeks)
                 assertTrue(compactGrid.childCount in 5..7)
                 assertEquals(7, (compactGrid.getChildAt(0) as ViewGroup).childCount)
-                assertEquals(View.GONE, narrow.findViewById<TextView>(R.id.widget_month_agenda).visibility)
-                assertEquals("Today · 1 event", wide.findViewById<TextView>(R.id.widget_month_agenda).text.toString())
+                assertNull(narrow.findViewById<TextView>(R.id.widget_event_title))
+                assertNull(wide.findViewById<TextView>(R.id.widget_event_title))
             }
             store.remove(ids.first())
             rows.onDataSetChanged()
@@ -113,7 +113,7 @@ class CalendarWidgetsInstrumentedTest {
         assertNull(CalendarWidgetNavigation.parse(Intent(Intent.ACTION_VIEW)))
     }
 
-    @Test fun monthRefreshReplacesRowsAndResetsTheAgendaWhenResized() {
+    @Test fun monthRefreshReplacesRowsAndDoesNotLeakPreviousEvents() {
         val snapshot = CalendarWidgetSnapshot(emptyList(), emptyMap(), null, true)
         val today = LocalDate.of(2026, 12, 18)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -123,8 +123,6 @@ class CalendarWidgetsInstrumentedTest {
             val view = tall.apply(context, host)
             val grid = view.findViewById<ViewGroup>(R.id.widget_month_weeks)
             val originalRows = grid.childCount
-            val agenda = view.findViewById<TextView>(R.id.widget_month_agenda)
-            assertEquals(View.VISIBLE, agenda.visibility)
 
             repeat(3) {
                 widget.monthViews(context, snapshot, 390, 330, today).reapply(context, view)
@@ -135,8 +133,61 @@ class CalendarWidgetsInstrumentedTest {
                 .findViewById<ViewGroup>(R.id.widget_month_weeks).childCount
             compact.reapply(context, view)
             assertEquals(expectedRows, grid.childCount)
-            assertEquals(View.GONE, agenda.visibility)
-            assertEquals("", agenda.text.toString())
+            assertNull(view.findViewById<TextView>(R.id.widget_event_title))
         }
     }
+
+    @Test fun monthShowsMultipleTitlesAndOnlyShowsTimesWhenEnabled() {
+        val day = LocalDate.of(2026, 12, 18)
+        val events = listOf(
+            AgendaEvent("sample", "Sample", "All-day workshop", day.toString(),
+                day.plusDays(1).toString(), true, "", "", null, null),
+            AgendaEvent("sample", "Sample", "Timed appointment", "${day}T09:00:00",
+                "${day}T09:30:00", false, "", "", null, null),
+            AgendaEvent("sample", "Sample", "Another appointment", "${day}T14:00:00",
+                "${day}T14:30:00", false, "", "", null, null),
+        )
+        val settings = CalendarWidgetSettings(context)
+        val priorTitles = settings.showDetails(ScheduleWidget.MONTH)
+        val priorTimes = settings.monthShowsTimes()
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        try {
+            assertTrue(settings.setDetails(ScheduleWidget.MONTH, true))
+            val snapshot = CalendarWidgetSnapshot(events, emptyMap(), null, true)
+            val widget = CalendarMonthWidget()
+            lateinit var applied: View
+            fun labels(root: View, id: Int): List<String> {
+                val own = if (root is TextView && root.id == id && root.visibility == View.VISIBLE)
+                    listOf(root.text.toString()) else emptyList()
+                return if (root is ViewGroup) own + (0 until root.childCount).flatMap {
+                    labels(root.getChildAt(it), id)
+                } else own
+            }
+            assertTrue(settings.setMonthShowsTimes(false))
+            instrument.runOnMainSync {
+                applied = widget.monthViews(context, snapshot, 390, 630, day).apply(context, FrameLayout(context))
+                assertEquals(listOf("• All-day workshop", "• Timed appointment", "• Another appointment"),
+                    labels(applied, R.id.widget_event_title))
+                assertTrue(labels(applied, R.id.widget_event_time).isEmpty())
+            }
+            assertTrue(settings.setMonthShowsTimes(true))
+            instrument.runOnMainSync {
+                widget.monthViews(context, snapshot, 390, 820, day).reapply(context, applied)
+                assertEquals(listOf("9:00 AM", "2:00 PM"), labels(applied, R.id.widget_event_time))
+                assertEquals(3, labels(applied, R.id.widget_event_title).size)
+                widget.monthViews(context, snapshot, 370, 330, day).reapply(context, applied)
+                assertTrue(labels(applied, R.id.widget_day_overflow).isNotEmpty())
+            }
+            assertTrue(settings.setDetails(ScheduleWidget.MONTH, false))
+            instrument.runOnMainSync {
+                widget.monthViews(context, snapshot, 390, 820, day).reapply(context, applied)
+                assertTrue(labels(applied, R.id.widget_event_title).isEmpty())
+                assertTrue(labels(applied, R.id.widget_event_time).isEmpty())
+            }
+        } finally {
+            settings.setDetails(ScheduleWidget.MONTH, priorTitles)
+            settings.setMonthShowsTimes(priorTimes)
+        }
+    }
+
 }

@@ -25,4 +25,19 @@ class CalendarReadErrorTest {
         assertEquals(CalendarReadError.OTHER,
             CalendarReadError.from("An unexpected provider response"))
     }
+
+    @Test fun providerFailuresRemainDistinctAndDoNotExposeExceptions() {
+        assertEquals(CalendarReadError.PROVIDER_ERROR,
+            CalendarReadError.from("Home Assistant request failed (500)"))
+        assertEquals(CalendarReadError.AUTH,
+            CalendarReadError.from("Home Assistant request failed (401)"))
+        assertEquals(CalendarReadError.NOT_FOUND,
+            CalendarReadError.from("Home Assistant request failed (404)"))
+        assertEquals(CalendarReadError.TIMEOUT,
+            CalendarReadError.from(java.net.SocketTimeoutException("private address")))
+        assertEquals(CalendarReadError.UNAVAILABLE,
+            CalendarReadError.from(java.net.UnknownHostException("private address")))
+        CalendarReadError.entries.forEach { assertEquals(it, CalendarReadError.from(it.label)) }
+    }
+
 }

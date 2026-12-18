@@ -21,6 +21,11 @@ internal class CalendarWidgetSettings(context: Context) {
     fun setDetails(widget: ScheduleWidget, enabled: Boolean): Boolean =
         prefs.edit().putBoolean(detailsKey(widget), enabled).commit()
 
+    fun monthShowsTimes(): Boolean = prefs.getBoolean("month-show-times", false)
+
+    fun setMonthShowsTimes(enabled: Boolean): Boolean =
+        prefs.edit().putBoolean("month-show-times", enabled).commit()
+
     fun todayOnly(): Boolean = prefs.getBoolean("upcoming-today-only", false)
 
     fun setTodayOnly(enabled: Boolean): Boolean =
