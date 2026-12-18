@@ -10,8 +10,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
+import java.util.TimeZone
 
 class PinnedReminderTextTest {
     private val zone = ZoneId.of("America/New_York")
@@ -23,8 +27,10 @@ class PinnedReminderTextTest {
 
     @Test fun timedCardKeepsFullTitleRangeAndLocationOnSeparateLines() {
         val old = Locale.getDefault()
+        val oldZone = TimeZone.getDefault()
         try {
             Locale.setDefault(Locale.US)
+            TimeZone.setDefault(TimeZone.getTimeZone(zone))
             val event = AgendaEvent("synthetic-source", "Synthetic", longTitle,
                 "2027-02-04T09:30:00-05:00", "2027-02-04T10:45:00-05:00", false,
                 "", longLocation, "synthetic-uid", "2027-02-04T09:30:00-05:00",
@@ -32,10 +38,14 @@ class PinnedReminderTextTest {
             val lines = PinnedReminderText.lines(record(event))
             assertEquals(3, lines.size)
             assertEquals(longTitle, lines[0])
-            assertTrue(lines[1].contains("9:30 AM"))
-            assertTrue(lines[1].contains("10:45 AM"))
+            val format = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(Locale.US)
+            assertTrue(lines[1].contains(LocalTime.of(9, 30).format(format)))
+            assertTrue(lines[1].contains(LocalTime.of(10, 45).format(format)))
             assertEquals(longLocation, lines[2])
-        } finally { Locale.setDefault(old) }
+        } finally {
+            TimeZone.setDefault(oldZone)
+            Locale.setDefault(old)
+        }
     }
 
     @Test fun allDayCardDoesNotInventTimeOrLocation() {

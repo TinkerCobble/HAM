@@ -26,8 +26,9 @@ EXPECTED_LIBRARIES = {
 }
 ALLOWED_HOSTS = {"tinkercobble.com", "your-home-assistant.example",
                  "nominatim.openstreetmap.org", "caldav.icloud.com"}
-# XML parser feature identifiers are URIs, not HAM network destinations.
-XML_FEATURE_URIS = ("http://apache.org/xml/features/", "http://xml.org/sax/features/")
+# XML protocol identifiers are URIs, independent of network destinations.
+XML_FEATURE_URIS = ("http://apache.org/xml/features/", "http://xml.org/sax/features/",
+                    "http://apple.com/ns/ical/")
 
 
 def check() -> list[str]:
