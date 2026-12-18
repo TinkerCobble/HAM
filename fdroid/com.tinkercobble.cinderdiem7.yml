@@ -1,0 +1,26 @@
+Categories:
+  - Time
+License: GPL-3.0-only
+AuthorName: TinkerCobble
+WebSite: https://apps.cindercat.cc/cinderdiem7/
+SourceCode: https://github.com/TinkerCobble/HAM/tree/cinderdiem7
+IssueTracker: https://github.com/TinkerCobble/HAM/issues
+AutoName: CinderDiem7
+
+RepoType: git
+Repo: https://github.com/TinkerCobble/HAM.git
+Binaries: https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v%v/cinderdiem7-%v-code%c.apk
+AllowedAPKSigningKeys: fd8acd492f859a8bc6e739c2ca00fefe4fb0d73c7906b0a3a3512ecebf212283 # gitleaks:allow – public APK certificate fingerprint
+
+Builds:
+  - versionName: 1.0.0
+    versionCode: 1
+    commit: cinderdiem7-v1.0.0
+    subdir: app
+    gradle:
+      - yes
+
+AutoUpdateMode: None
+UpdateCheckMode: None
+CurrentVersion: 1.0.0
+CurrentVersionCode: 1

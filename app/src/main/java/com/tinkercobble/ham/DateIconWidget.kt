@@ -70,6 +70,7 @@ class DateIconWidget : AppWidgetProvider() {
         }
 
         fun requestPin(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT < 26) return false
             val manager = AppWidgetManager.getInstance(context)
             val provider = ComponentName(context, DateIconWidget::class.java)
             return manager.isRequestPinAppWidgetSupported && manager.requestPinAppWidget(provider, null, null)

@@ -20,11 +20,13 @@ class DavConnectionTest {
         <d:response><d:propstat><d:prop><c:calendar-home-set><d:href>/user/calendars/</d:href>
         </c:calendar-home-set></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
         </d:multistatus>""".trimIndent()
-    private val collectionsXml = """<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+    private val collectionsXml = """<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"
+        xmlns:i="http://apple.com/ns/ical/">
         <d:response><d:href>/user/calendars/</d:href><d:propstat><d:prop><d:resourcetype>
         <d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
         <d:response><d:href>/user/calendars/family/</d:href><d:propstat><d:prop>
         <d:displayname>Family</d:displayname><d:resourcetype><d:collection/><c:calendar/></d:resourcetype>
+        <i:calendar-color>#39725ACC</i:calendar-color>
         <d:current-user-privilege-set><d:privilege><d:bind/></d:privilege>
         <d:privilege><d:write-content/></d:privilege></d:current-user-privilege-set>
         </d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
@@ -63,6 +65,7 @@ class DavConnectionTest {
             "https://dav.example.test/", "sample@example.test", "synthetic-password", accepted)
         assertEquals("https://dav.example.test/user/calendars/", discovery.home)
         assertEquals(listOf("Family"), discovery.calendars.map { it.name })
+        assertEquals("#CC39725A", discovery.calendars.single().color)
         assertTrue(discovery.calendars.single().canCreate)
         assertTrue(discovery.calendars.single().canUpdate)
         assertTrue(!discovery.calendars.single().canDelete)

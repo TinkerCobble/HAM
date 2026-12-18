@@ -1,1 +1,1 @@
-Private, offline-first calendars, reminders, and home scheduling
+Calendar, agenda, and reminders for Android 7.1 and later
