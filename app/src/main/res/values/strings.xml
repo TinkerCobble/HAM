@@ -3,6 +3,8 @@
     <string name="calendar_widget_upcoming">CinderDiem Upcoming</string>
     <string name="calendar_widget_upcoming_description">Upcoming events and Quick Add. Choose calendars in CinderDiem’s widget settings.</string>
     <string name="calendar_widget_month">CinderDiem Month</string>
+    <string name="calendar_widget_weeks">CinderDiem Weeks</string>
+    <string name="calendar_widget_weeks_description">Choose how many weeks to show, starting with the current week. Tap a date to open it.</string>
     <string name="calendar_widget_month_description">A resizable month calendar. Tap a date to open its agenda.</string>
     <string name="calendar_widget_quick_add">Quick Add event</string>
     <string name="calendar_widget_plus">+</string>

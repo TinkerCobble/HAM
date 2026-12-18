@@ -69,6 +69,16 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/calendar_month_widget" />
         </receiver>
+        <receiver android:name=".CalendarWeeksWidget" android:exported="false" android:label="@string/calendar_widget_weeks">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/calendar_weeks_widget" />
+        </receiver>
         <service android:name=".UpcomingWidgetService" android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
         <receiver android:name=".DateIconWidget" android:exported="false" android:label="@string/date_icon_name">

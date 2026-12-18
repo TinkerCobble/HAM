@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -15,6 +17,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.tinkercobble.ham.data.ScheduleWidget
+import com.tinkercobble.ham.data.WidgetSchedule
 import com.tinkercobble.ham.ui.HamViewModel
 
 @Composable
@@ -45,6 +49,9 @@ internal fun CalendarWidgetSettingsContent(model: HamViewModel) {
     var details by remember(settings) {
         mutableStateOf(ScheduleWidget.entries.associateWith(settings::showDetails))
     }
+    var weekCount by remember(settings) { mutableStateOf(settings.weekCount()) }
+    var weeksShowTimes by remember(settings) { mutableStateOf(settings.weeksShowTimes()) }
+    var chooseWeeks by remember { mutableStateOf(false) }
     var todayOnly by remember(settings) { mutableStateOf(settings.todayOnly()) }
     var error by remember { mutableStateOf(false) }
     var pinMessage by remember { mutableStateOf<String?>(null) }
@@ -58,7 +65,7 @@ internal fun CalendarWidgetSettingsContent(model: HamViewModel) {
         }
     }
 
-    Text("The Date Icon uses your phone’s date. Upcoming and Month each have their own calendar choices.",
+    Text("Upcoming, Month, and Weeks each have their own calendar choices. Date Icon shows your phone’s date.",
         style = MaterialTheme.typography.bodyMedium)
     ScheduleWidget.entries.forEach { widget ->
         HorizontalDivider()
@@ -83,6 +90,18 @@ internal fun CalendarWidgetSettingsContent(model: HamViewModel) {
                 error = !model.setMonthShowsTimes(checked)
             }
         }
+        if (widget == ScheduleWidget.WEEKS) {
+            SettingsLink("Weeks shown", if (weekCount == 1) "1 week" else "$weekCount weeks") {
+                chooseWeeks = true
+            }
+            WidgetCheckbox("Show event times in Weeks", weeksShowTimes) { checked ->
+                error = !settings.setWeeksShowTimes(checked)
+                if (!error) {
+                    weeksShowTimes = checked
+                    ScheduleWidgetProvider.request(context, widget)
+                }
+            }
+        }
         if (widget == ScheduleWidget.UPCOMING) {
             WidgetCheckbox("Show only today", todayOnly) { checked ->
                 error = !settings.setTodayOnly(checked)
@@ -95,10 +114,7 @@ internal fun CalendarWidgetSettingsContent(model: HamViewModel) {
         val launcher = remember(context) { AppWidgetManager.getInstance(context) }
         if (launcher.isRequestPinAppWidgetSupported) {
             OutlinedButton(onClick = {
-                val receiver = when (widget) {
-                    ScheduleWidget.UPCOMING -> HamAgendaWidget::class.java
-                    ScheduleWidget.MONTH -> CalendarMonthWidget::class.java
-                }
+                val receiver = ScheduleWidgetProvider.provider(widget)
                 val requested = runCatching {
                     launcher.requestPinAppWidget(ComponentName(context, receiver), null, null)
                 }.getOrDefault(false)
@@ -110,6 +126,34 @@ internal fun CalendarWidgetSettingsContent(model: HamViewModel) {
     Text("Anyone who can see your home screen can see the details you turn on.",
         style = MaterialTheme.typography.bodySmall)
     if (error && editing == null) Text("Could not save the widget setting.", color = MaterialTheme.colorScheme.error)
+
+    if (chooseWeeks) {
+        AlertDialog(
+            onDismissRequest = { chooseWeeks = false },
+            title = { Text("Weeks shown") },
+            text = {
+                Column(Modifier.selectableGroup()) {
+                    WidgetSchedule.weekCounts.forEach { count ->
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                            selected = weekCount == count, role = Role.RadioButton,
+                            onClick = {
+                                error = !settings.setWeekCount(count)
+                                if (!error) {
+                                    weekCount = count
+                                    ScheduleWidgetProvider.request(context, ScheduleWidget.WEEKS)
+                                    if (ScheduleWidgetProvider.isPinned(context, ScheduleWidget.WEEKS)) model.refresh()
+                                }
+                                chooseWeeks = false
+                            }), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = weekCount == count, onClick = null)
+                            Text(if (count == 1) "1 week" else "$count weeks")
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { chooseWeeks = false }) { Text("Done") } },
+        )
+    }
 
     editing?.let { widget ->
         AlertDialog(onDismissRequest = { editing = null }, title = { Text("${widget.label} calendars") },

@@ -1,6 +1,8 @@
 package com.tinkercobble.ham.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,6 +26,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -150,7 +153,7 @@ internal fun CalendarVisibilityPane(
 
 @Composable
 internal fun MonthGrid(model: HamViewModel, onDayClick: (LocalDate) -> Unit) {
-    val range = model.calendarRange()
+    val range = com.tinkercobble.ham.data.CalendarView.MONTH.range(model.calendarAnchor.value)
     val locale = LocalConfiguration.current.locales[0]
     val firstDay = model.weekStart.value.firstDay(locale)
     val weeks = remember(range, firstDay) {
@@ -158,6 +161,14 @@ internal fun MonthGrid(model: HamViewModel, onDayClick: (LocalDate) -> Unit) {
     }
     val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("EEE, MMM d", locale) }
     val visibleEvents = model.visibleEvents
+    val today = model.actualToday.value
+    val focus = remember { BringIntoViewRequester() }
+    LaunchedEffect(model.todayFocus.intValue, range.start, model.loading.value) {
+        if (range.contains(today) && model.monthSelectedDate == today && model.navigationDirection.intValue == 0) {
+            androidx.compose.runtime.withFrameNanos { }
+            focus.bringIntoView()
+        }
+    }
     val colors = MaterialTheme.colorScheme
     val lines = colors.outlineVariant.copy(alpha = 0.68f)
     val sources = model.calendars.value.associateBy { it.id }
@@ -184,7 +195,7 @@ internal fun MonthGrid(model: HamViewModel, onDayClick: (LocalDate) -> Unit) {
                             .map { it.first() } else emptyList(),
                     )
                 }
-                MonthWeek(days, dateFormat, roomy, model.monthShowsTimes.value, onDayClick) { event ->
+                MonthWeek(days, dateFormat, roomy, model.monthShowsTimes.value, focus, onDayClick) { event ->
                     calendarColor(model, event.calendarId, sources[event.calendarId]?.haColor)
                 }
             }
@@ -206,6 +217,7 @@ private fun MonthWeek(
     dateFormat: DateTimeFormatter,
     roomy: Boolean,
     showTimes: Boolean,
+    todayFocus: BringIntoViewRequester,
     onSelect: (LocalDate) -> Unit,
     eventColor: @Composable (AgendaEvent) -> Color,
 ) {
@@ -247,7 +259,7 @@ private fun MonthWeek(
                         else -> colors.surfaceContainerLow
                     },
                 ) {
-                    MonthDayContent(day, roomy, showTimes, eventColor)
+                    MonthDayContent(day, roomy, showTimes, eventColor, if (day.today) todayFocus else null)
                 }
             }
         }.mapIndexed { index, measurable ->
@@ -264,7 +276,8 @@ private fun MonthWeek(
 }
 
 @Composable
-private fun MonthDayContent(day: MonthDay, roomy: Boolean, showTimes: Boolean, eventColor: @Composable (AgendaEvent) -> Color) {
+private fun MonthDayContent(day: MonthDay, roomy: Boolean, showTimes: Boolean,
+    eventColor: @Composable (AgendaEvent) -> Color, focus: BringIntoViewRequester? = null) {
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth().padding(horizontal = if (roomy) 7.dp else 3.dp, vertical = 5.dp),
@@ -273,6 +286,7 @@ private fun MonthDayContent(day: MonthDay, roomy: Boolean, showTimes: Boolean, e
         Text(
             day.date.dayOfMonth.toString(),
             modifier = Modifier.align(Alignment.Start)
+                .then(if (focus == null) Modifier else Modifier.bringIntoViewRequester(focus))
                 .background(if (day.today) colors.primary else Color.Transparent, RoundedCornerShape(6.dp))
                 .padding(horizontal = 5.dp, vertical = 2.dp),
             style = MaterialTheme.typography.labelMedium,

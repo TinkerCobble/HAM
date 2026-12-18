@@ -394,8 +394,8 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
         when (destination) {
             "Today" -> model.enterToday()
             "Calendar" -> {
+                calendarScroll.requestScrollToItem(0)
                 model.showTodayInFormat(nextFormat = page == "Calendar")
-                scope.launch { calendarScroll.scrollToItem(0) }
             }
         }
         showPage(destination)
@@ -419,7 +419,7 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                 page = "Calendar"
                 pageHistory.clear()
                 model.openAtToday()
-                scope.launch { calendarScroll.scrollToItem(0) }
+                calendarScroll.requestScrollToItem(0)
             }
             if (event == Lifecycle.Event.ON_STOP)
                 updateSession.stopped(android.os.SystemClock.elapsedRealtime())
@@ -540,7 +540,12 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                     Text("‹", style = MaterialTheme.typography.headlineMedium)
                 }
                 val today = model.actualToday.value
-                TodayCalendarButton(today) { navigate("Today") }
+                TodayCalendarButton(today) {
+                    if (page == "Calendar") {
+                        calendarScroll.requestScrollToItem(0)
+                        model.showTodayInFormat(nextFormat = false)
+                    } else navigate("Today")
+                }
                 Column(Modifier.weight(1f)) {
                     Text(BuildConfig.APP_NAME, style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1118,7 +1123,11 @@ private fun CalendarPage(model: HamViewModel, scroll: androidx.compose.foundatio
     focusEvent: AgendaEvent? = null, onFocusConsumed: () -> Unit = {}) {
     val range = model.calendarRange()
     val month = model.calendarView.value == CalendarView.MONTH
-    LaunchedEffect(range.start, model.calendarView.value) { scroll.scrollToItem(0) }
+    LaunchedEffect(range.start, model.calendarView.value) {
+        if (!month || !range.contains(model.actualToday.value) || model.navigationDirection.intValue != 0) {
+            scroll.scrollToItem(0)
+        }
+    }
     var showSidePane by rememberSaveable { mutableStateOf(true) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -1220,6 +1229,9 @@ private fun AgendaContent(model: HamViewModel, days: List<LocalDate>, openCalend
             val match = model.visibleEvents.firstOrNull { it.identity == focusEvent.identity }
             if (match != null) { selected = match; onFocusConsumed() }
         }
+    }
+    LaunchedEffect(days.firstOrNull(), model.todayFocus.intValue) {
+        if (!month) scroll.scrollToItem(0)
     }
     val expandedMonths = remember(days.firstOrNull(), month) { mutableStateMapOf<java.time.YearMonth, Boolean>() }
     LaunchedEffect(displayKey) {
