@@ -160,6 +160,9 @@ import com.tinkercobble.ham.data.EventImageAttachment
 import com.tinkercobble.ham.data.ScreenshotExtraction
 import com.tinkercobble.ham.data.LocalTask
 import com.tinkercobble.ham.data.LocalTaskStore
+import com.tinkercobble.ham.ui.NextcloudTasksSection
+import com.tinkercobble.ham.ui.SetupInfo
+import com.tinkercobble.ham.ui.rememberNextcloudTasks
 import com.tinkercobble.ham.data.AndroidCalendarProvider
 import com.tinkercobble.ham.data.AndroidReminder
 import com.tinkercobble.ham.data.AndroidReminders
@@ -715,7 +718,7 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                     OutlinedButton(onClick = { showPage("Photo Appointments") }, enabled = photoImportUri != null) { Text("Appointment list") }
                                     TextButton(onClick = { photoImportUri = null; goBack() }) { Text("Cancel") }
                                 }
-                                "Tasks" -> TasksPage(model)
+                                "Tasks" -> TasksPage(model, ::openSetup)
                                 "Search" -> SearchPage(model, ::openCalendars) { eventCopy = it; showPage("Quick Add") }
                                 "Calendars" -> ManageCalendarsPage(model, { goBack() }, ::openSetup, manageId)
                                 "About" -> AboutPage()
@@ -914,7 +917,12 @@ private fun FindTimePage(model: HamViewModel, onChoose: (String, String) -> Unit
     val time = remember { com.tinkercobble.ham.data.EventEntryTime.formatter() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Find Time", style = MaterialTheme.typography.headlineMedium)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Find Time", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+            SetupInfo("How Find Time works", "Choose the date, time window, duration and any travel buffer. " +
+                "Tap Calendars considered and select the calendars that should block time. " +
+                "All-day events count as busy. Refresh before booking. Use in Quick Add fills the suggested times.")
+        }
         DayPicker(model)
         Text("Choose which connected calendars count as busy. These choices are separate from what ${BuildConfig.APP_NAME} shows in your agenda. All-day events block the day. Refresh before booking.",
             style = MaterialTheme.typography.bodySmall)
@@ -2679,7 +2687,8 @@ internal fun CalendarPicker(model: HamViewModel, onDismiss: () -> Unit,
 }
 
 @Composable
-private fun TasksPage(model: HamViewModel) {
+private fun TasksPage(model: HamViewModel, openSetup: () -> Unit) {
+    val nextcloud = rememberNextcloudTasks(model.davAccounts.value, model.offline.value)
     val context = LocalContext.current
     val store = remember(context) { LocalTaskStore(context) }
     val initial = remember(store) { runCatching { store.list() } }
@@ -2701,7 +2710,7 @@ private fun TasksPage(model: HamViewModel) {
         false
     }
     Text("Tasks", style = MaterialTheme.typography.headlineMedium)
-    Text("Unscheduled tasks stay on this device. Home Assistant to-do items appear separately below.")
+    Text("Shared and device tasks appear below.")
     if (localError.isNotBlank()) Text(localError, color = MaterialTheme.colorScheme.error)
     if (undoMessage.isNotBlank()) Text(undoMessage, style = MaterialTheme.typography.bodySmall)
     Button(onClick = { creating = true }, enabled = localError.isBlank()) { Text("Add unscheduled task") }
@@ -2723,7 +2732,9 @@ private fun TasksPage(model: HamViewModel) {
             }
         }) { Text("Undo last task change") }
     }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    NextcloudTasksSection(nextcloud, model.davAccounts.value, model.offline.value, openSetup) { shared ->
+      LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        shared()
         item { Text("On this device", style = MaterialTheme.typography.titleMedium) }
         if (localTasks.isEmpty()) item { Text("No local tasks yet.") }
         items(localTasks.sortedWith(compareBy<LocalTask> { it.completed }.thenByDescending { it.createdAt }),
@@ -2753,6 +2764,7 @@ private fun TasksPage(model: HamViewModel) {
                 Text(task.listName + (task.due?.let { " · Due $it" } ?: ""), style = MaterialTheme.typography.bodySmall)
             } }
         }
+      }
     }
     val draft = editing
     if (creating || draft != null) {
@@ -3050,6 +3062,13 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
     }
     }
     if (section == "Android calendars") {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Google Calendar setup", Modifier.weight(1f))
+        SetupInfo("Set up editable Google calendars",
+            "1. In Android’s account settings, turn on Calendar sync for your Google account.\n\n" +
+            "2. Here, tap Connect Android calendars and Allow Android calendar editing.\n\n" +
+            "3. In Manage calendars, choose a Google calendar marked Writable. A shared calendar needs edit access from its owner.")
+    }
     SettingsLink("Phone account settings", "Manage which Google and other calendars synchronize to Android") {
         context.startActivity(Intent(android.provider.Settings.ACTION_SYNC_SETTINGS))
     }
