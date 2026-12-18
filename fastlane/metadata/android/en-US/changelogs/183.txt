@@ -1,0 +1,1 @@
+The in-app calendar icon now shows the month, weekday, and day. The full date remains beside it. The Month home-screen widget keeps a single readable grid through refreshes and resizing.

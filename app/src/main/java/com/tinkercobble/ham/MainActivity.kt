@@ -14,6 +14,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -43,6 +45,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -107,6 +110,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -252,6 +256,49 @@ private val pages = listOf("Today", "Calendar", "Quick Add", "Find Time", "Tasks
 private val dayFormat = DateTimeFormatter.ofPattern("EEE, MMM d")
 internal data class EventCopyRequest(val id: java.util.UUID, val draft: IcsImportDraft,
     val sourceId: String, val sourceName: String, val moveSource: AgendaEvent? = null)
+
+@Composable
+private fun TodayCalendarButton(date: LocalDate, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val month = date.format(DateTimeFormatter.ofPattern("MMM"))
+    val weekday = date.format(DateTimeFormatter.ofPattern("EEE"))
+    val day = date.format(DateTimeFormatter.ofPattern("d"))
+    Box(
+        modifier = Modifier.size(48.dp)
+            .semantics { contentDescription = "Go to today" }
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier.size(43.dp).clearAndSetSemantics { },
+            shape = RoundedCornerShape(8.dp),
+            color = colors.surfaceVariant,
+            border = BorderStroke(1.dp, colors.primary),
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier.fillMaxWidth().weight(1f).background(colors.primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(month, color = colors.onPrimary, fontSize = with(density) { 9.dp.toSp() },
+                        lineHeight = with(density) { 10.dp.toSp() },
+                        fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+                Row(
+                    Modifier.weight(1.6f).padding(horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(weekday, color = colors.onSurfaceVariant, fontSize = with(density) { 8.dp.toSp() },
+                        lineHeight = with(density) { 10.dp.toSp() }, maxLines = 1)
+                    Text(day, color = colors.onSurface, fontSize = with(density) { 14.dp.toSp() },
+                        lineHeight = with(density) { 16.dp.toSp() }, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -493,15 +540,15 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                     contentAlignment = Alignment.Center) {
                     Text("‹", style = MaterialTheme.typography.headlineMedium)
                 }
-                Box(Modifier.size(48.dp).clickable(onClickLabel = "Go to today") { navigate("Today") },
-                    contentAlignment = Alignment.Center) {
-                    Image(painterResource(R.drawable.cinderdiem_date_tile), contentDescription = "Go to today", modifier = Modifier.size(38.dp))
-                }
+                val today = model.actualToday.value
+                TodayCalendarButton(today) { navigate("Today") }
                 Column(Modifier.weight(1f)) {
-                    Text("${BuildConfig.APP_NAME}", style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(model.actualToday.value.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy")),
-                        style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    Text(BuildConfig.APP_NAME, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(today.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy")),
+                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 val iconColor = MaterialTheme.colorScheme.onSurface
                 Box(Modifier.size(48.dp).semantics { contentDescription = "Search events" }
