@@ -1,0 +1,1 @@
+Removes the Daily overview and day export button from Today. Opens the notification controls on Android 7.1 using the correct app information.
