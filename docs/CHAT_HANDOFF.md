@@ -105,7 +105,7 @@ An isolated public-repository worktree stages reviewed canonical 0.3.44/code160 
 
 ## Current session — 2026-10-29, canonical code124 source preparation
 
-- **Repository:** `TinkerCobble/HAM` is public with separate history from private `DolinaJean/HAM`. The website repository `DolinaJean/TinkerCobbleWebsite` is private. No private Git history was merged here.
+- **Repository:** `TinkerCobble/HAM` is the public corresponding-source repository. Its history is independent of the development checkout.
 - **Source:** 0.3.8/code124 canonical app source and build configuration were copied as tracked files from the verified private candidate. Obsolete public DEV/Stable source flavors were removed; public-specific working rules and release/privacy tooling remain.
 - **Verification:** a clean public unsigned release APK has the same size and all ZIP-member bytes as the private code124 unsigned candidate except build-generated version-control metadata. Public source privacy and Gitleaks current/history passed. The signed Note8 candidate SHA-256 is `00BA5D75CD4DB0FCEE4C37155910C5FC0D0451793078CF9F686EC289D8975276`; it stays outside Git.
 - **Release:** publication and Pixel 8 installation are pending at this checkpoint. The existing public code121 APK and source stay available. Finish exact archive/artifact scans, public source push, R2/site deployment and live read-back before reporting code124 public.
