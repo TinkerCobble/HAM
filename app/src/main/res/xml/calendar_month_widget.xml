@@ -1,0 +1,6 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:initialLayout="@layout/calendar_month_widget"
+    android:minWidth="245dp" android:minHeight="220dp" android:minResizeWidth="215dp" android:minResizeHeight="182dp"
+    android:targetCellWidth="4" android:targetCellHeight="4" android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen" android:updatePeriodMillis="1800000"
+    android:description="@string/calendar_widget_month_description" />

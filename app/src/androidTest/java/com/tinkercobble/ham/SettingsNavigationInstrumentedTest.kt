@@ -5,6 +5,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
+import com.tinkercobble.ham.data.CalendarSource
+import com.tinkercobble.ham.data.ScheduleWidget
 import com.tinkercobble.ham.ui.HamViewModel
 import org.junit.Assert.*
 import org.junit.Rule
@@ -64,5 +66,33 @@ class SettingsNavigationInstrumentedTest {
         tap("Not connected · connect to find its calendars")
         compose.onNodeWithText("Home Assistant address").assertIsDisplayed()
         compose.runOnIdle { assertEquals(initial, model.calendarPreferences.value) }
+    }
+
+    @Test fun widgetSettingsSaveIndependentCalendarChoices() {
+        val model = show()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val settings = CalendarWidgetSettings(context)
+        val old = ScheduleWidget.entries.associateWith(settings::selection)
+        val first = CalendarSource("calendar.widget_sample_a", "Sample family", 0)
+        val second = CalendarSource("calendar.widget_sample_b", "Sample work", 0)
+        try {
+            ScheduleWidget.entries.forEach { settings.setSelection(it, null) }
+            tap("Widgets")
+            compose.runOnIdle {
+                model.calendars.value = listOf(first, second)
+                model.calendarPreferences.value = model.calendarPreferences.value.copy(
+                    hidden = emptySet(), mirrorHidden = emptySet())
+            }
+            tap("Upcoming calendars")
+            compose.onNode(hasText("Sample work", substring = true) and isToggleable()).performClick()
+            compose.onNodeWithText("Save").performClick()
+            tap("Month calendars")
+            compose.onNode(hasText("Sample family", substring = true) and isToggleable()).performClick()
+            compose.onNodeWithText("Save").performClick()
+            assertEquals(setOf(CalendarWidgetSettings.calendarKey(first)), settings.selection(ScheduleWidget.UPCOMING))
+            assertEquals(setOf(CalendarWidgetSettings.calendarKey(second)), settings.selection(ScheduleWidget.MONTH))
+        } finally {
+            old.forEach { (widget, selection) -> settings.setSelection(widget, selection) }
+        }
     }
 }

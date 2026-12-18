@@ -1,0 +1,7 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_day" android:layout_width="0dp" android:layout_height="match_parent"
+    android:layout_weight="1" android:layout_margin="1dp" android:gravity="center"
+    android:background="@drawable/calendar_widget_cell" android:orientation="vertical">
+    <TextView android:id="@+id/widget_day_number" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:includeFontPadding="false" android:textColor="#FFF2DB" android:textSize="12sp" />
+    <TextView android:id="@+id/widget_day_events" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:includeFontPadding="false"
+        android:singleLine="true" android:ellipsize="end" android:textColor="#FFB477" android:textSize="9sp" />
+</LinearLayout>
