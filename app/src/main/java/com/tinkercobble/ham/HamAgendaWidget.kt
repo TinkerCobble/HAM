@@ -1,120 +1,104 @@
 package com.tinkercobble.ham
 
-import android.Manifest
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.View
 import android.widget.RemoteViews
-import androidx.core.content.ContextCompat
-import com.tinkercobble.ham.data.AgendaCache
-import com.tinkercobble.ham.data.AndroidCalendarProvider
-import com.tinkercobble.ham.data.CalendarPreferenceStore
-import com.tinkercobble.ham.data.CalendarProviderKind
-import com.tinkercobble.ham.data.DavAccounts
-import com.tinkercobble.ham.data.IcsSubscriptions
-import com.tinkercobble.ham.data.WidgetAgenda
-import com.tinkercobble.ham.data.HomeAssistantClient
+import android.widget.RemoteViewsService
+import com.tinkercobble.ham.data.AgendaEvent
+import com.tinkercobble.ham.data.CalendarDisplay
+import com.tinkercobble.ham.data.ScheduleWidget
+import com.tinkercobble.ham.data.WidgetSchedule
+import java.time.LocalDate
 
-/** Only the launcher receives these bounded presentation strings; no raw cache or credentials. */
-class HamAgendaWidget : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        val pending = goAsync()
-        Thread {
-            try {
-                val snapshot = runCatching { snapshot(context) }.getOrNull()
-                ids.forEach { id -> runCatching { update(context, manager, id, snapshot) } }
-            } finally { pending.finish() }
-        }.start()
-    }
-
-    private fun snapshot(context: Context): WidgetAgenda? {
-        val client = HomeAssistantClient(context)
-        val scope = client.server ?: "android-device"
-        val cached = AgendaCache(context).load(scope) ?: return null
-        val androidPrefs = context.getSharedPreferences("ham-android-calendars", Context.MODE_PRIVATE)
-        val androidEnabled = androidPrefs.getBoolean("enabled", false)
-        val canRead = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==
-            PackageManager.PERMISSION_GRANTED
-        val androidIds = if (androidEnabled && canRead) {
-            val current = AndroidCalendarProvider(context).calendars().map { it.id }.toSet()
-            androidPrefs.getStringSet("visible", emptySet()).orEmpty().intersect(current)
-        } else emptySet()
-        val accountIds = DavAccounts(context).summaries().map { it.id }.toSet()
-        val davIds = context.getSharedPreferences("ham-dav-selection", Context.MODE_PRIVATE)
-            .getStringSet("visible", emptySet()).orEmpty().filterTo(mutableSetOf()) { id ->
-                accountIds.any { account -> id.startsWith("dav:$account:") }
-            }
-        val subscriptionIds = IcsSubscriptions(context).summaries().map { "ics:${it.id}" }.toSet()
-        val icsIds = context.getSharedPreferences("ham-ics-selection", Context.MODE_PRIVATE)
-            .getStringSet("visible", emptySet()).orEmpty().intersect(subscriptionIds)
-        val details = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(SHOW_DETAILS, false)
-        return WidgetAgenda.forDay(cached.events.filter {
-            it.provider != CalendarProviderKind.HOME_ASSISTANT || client.connected
-        }, CalendarPreferenceStore(context).load(scope), androidEnabled, canRead, androidIds,
-            davIds, icsIds, details)
-    }
-
-    private fun update(context: Context, manager: AppWidgetManager, id: Int, agenda: WidgetAgenda?) {
-        synchronized(updateLock) {
-            val views = RemoteViews(context.packageName, R.layout.ham_agenda_widget)
-            val open = Intent(context, MainActivity::class.java)
-            views.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(context, 0, open,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-            val count = when {
-                agenda == null -> "Open ${BuildConfig.APP_NAME} to load your agenda"
-                agenda.total == 0 -> "No selected events today"
-                else -> "${agenda.total} ${if (agenda.total == 1) "event" else "events"} today · ${agenda.allDay} all-day"
-            }
-            views.setTextViewText(R.id.widget_count, count)
-            val allowedDetails = if (detailsEnabled(context)) agenda?.details else null
-            listOf(R.id.widget_event_1, R.id.widget_event_2, R.id.widget_event_3).forEachIndexed { index, viewId ->
-                val line = allowedDetails?.getOrNull(index)
-                views.setViewVisibility(viewId, if (line == null) View.GONE else View.VISIBLE)
-                if (line != null) views.setTextViewText(viewId, line)
-            }
-            manager.updateAppWidget(id, views)
-        }
+/** The existing receiver name keeps previously placed agenda widgets on the launcher. */
+class HamAgendaWidget : ScheduleWidgetProvider() {
+    internal override fun render(context: Context, manager: AppWidgetManager, id: Int) {
+        val settings = CalendarWidgetSettings(context)
+        val snapshot = runCatching { CalendarWidgetSnapshot.read(context, ScheduleWidget.UPCOMING) }.getOrNull()
+        val today = LocalDate.now()
+        val views = base(context)
+        if (settings.todayOnly()) views.setTextViewText(R.id.widget_heading, "Today")
+        val selection = settings.selection(ScheduleWidget.UPCOMING)?.sorted()?.joinToString(",") ?: "*"
+        val adapterKey = CalendarWidgetSettings.digest(
+            "$selection:${settings.showDetails(ScheduleWidget.UPCOMING)}:${settings.todayOnly()}")
+        val adapter = Intent(context, UpcomingWidgetService::class.java)
+            .setData(Uri.parse("widget://upcoming-rows/$id/$adapterKey"))
+        views.setRemoteAdapter(R.id.widget_agenda_list, adapter)
+        views.setPendingIntentTemplate(R.id.widget_agenda_list, CalendarWidgetNavigation.agendaTemplate(context, id))
+        views.setEmptyView(R.id.widget_agenda_list, R.id.widget_agenda_empty)
+        views.setTextViewText(R.id.widget_agenda_empty, widgetStatus(snapshot) ?: "No upcoming events")
+        views.setViewVisibility(R.id.widget_agenda_list, View.VISIBLE)
+        views.setTextViewText(R.id.widget_saved, snapshot.widgetSavedLabel())
+        views.setOnClickPendingIntent(R.id.widget_heading, CalendarWidgetNavigation.openDay(context, today))
+        views.setOnClickPendingIntent(R.id.widget_agenda_empty, CalendarWidgetNavigation.openDay(context, today))
+        manager.updateAppWidget(id, views)
+        @Suppress("DEPRECATION")
+        manager.notifyAppWidgetViewDataChanged(id, R.id.widget_agenda_list)
     }
 
     companion object {
-        private const val PREFS = "ham-widget-privacy"
-        private const val SHOW_DETAILS = "show-details"
-        private val updateLock = Any()
-        fun detailsEnabled(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(SHOW_DETAILS, false)
-        fun setDetailsEnabled(context: Context, enabled: Boolean) {
-            synchronized(updateLock) {
-                check(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                    .putBoolean(SHOW_DETAILS, enabled).commit()) { "Could not save widget preference" }
-                if (!enabled) clearDetailsNow(context)
-                requestUpdate(context)
+        internal fun base(context: Context): RemoteViews =
+            RemoteViews(context.packageName, R.layout.calendar_upcoming_widget).apply {
+                setOnClickPendingIntent(R.id.widget_quick_add, CalendarWidgetNavigation.quickAdd(context))
             }
-        }
-        private fun clearDetailsNow(context: Context) {
-            val manager = AppWidgetManager.getInstance(context)
-            manager.getAppWidgetIds(ComponentName(context, HamAgendaWidget::class.java)).forEach { id ->
-                val views = RemoteViews(context.packageName, R.layout.ham_agenda_widget)
-                views.setTextViewText(R.id.widget_count, "Open ${BuildConfig.APP_NAME} to view your agenda")
-                listOf(R.id.widget_event_1, R.id.widget_event_2, R.id.widget_event_3).forEach { viewId ->
-                    views.setViewVisibility(viewId, View.GONE)
-                }
-                manager.updateAppWidget(id, views)
+
+        fun requestUpdate(context: Context) = ScheduleWidgetProvider.requestAll(context)
+    }
+}
+
+class UpcomingWidgetService : RemoteViewsService() {
+    override fun onGetViewFactory(intent: Intent): RemoteViewsFactory = UpcomingWidgetRows(applicationContext)
+}
+
+internal class UpcomingWidgetRows(private val context: Context) : RemoteViewsService.RemoteViewsFactory {
+    private data class Row(val day: LocalDate, val text: CharSequence, val event: AgendaEvent? = null)
+    @Volatile private var rows = emptyList<Row>()
+
+    override fun onCreate() = Unit
+    override fun onDataSetChanged() {
+        rows = runCatching { loadRows() }.getOrDefault(emptyList())
+    }
+
+    private fun loadRows(): List<Row> {
+        val snapshot = CalendarWidgetSnapshot.read(context, ScheduleWidget.UPCOMING) ?: return emptyList()
+        val settings = CalendarWidgetSettings(context)
+        val today = LocalDate.now()
+        val days = if (settings.todayOnly()) 1 else 7
+        val dates = (0 until days).map { today.plusDays(it.toLong()) }
+        val details = settings.showDetails(ScheduleWidget.UPCOMING)
+        return WidgetSchedule.days(snapshot.events, dates).filter { it.events.isNotEmpty() }.flatMap { day ->
+            val heading = CalendarDisplay.titleForDay(day.date, today)
+            if (!details) listOf(Row(day.date, "$heading · ${day.events.size} " +
+                if (day.events.size == 1) "event" else "events"))
+            else listOf(Row(day.date, heading)) + day.events.map { event ->
+                val time = if (event.allDay) "All day" else CalendarDisplay.time(event.start)
+                val label = SpannableString("$time   ${WidgetSchedule.title(event)}")
+                val color = widgetColor(snapshot.colors[event.calendarId])
+                label.setSpan(ForegroundColorSpan(color), 0, time.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                Row(day.date, label, event)
             }
-        }
-        fun requestUpdate(context: Context) {
-            val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, HamAgendaWidget::class.java))
-            if (ids.isEmpty()) return
-            context.sendBroadcast(Intent(context, HamAgendaWidget::class.java).apply {
-                action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
-                putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
-            })
         }
     }
+
+    override fun getViewAt(position: Int): RemoteViews? = rows.getOrNull(position)?.let { row ->
+        RemoteViews(context.packageName, R.layout.calendar_widget_line).apply {
+            setTextViewText(R.id.widget_line, row.text)
+            if (row.event == null) setTextColor(R.id.widget_line, Color.rgb(255, 180, 119))
+            setOnClickFillInIntent(R.id.widget_line, CalendarWidgetNavigation.agendaRow(row.day, row.event))
+        }
+    }
+
+    override fun getCount() = rows.size
+    override fun getLoadingView(): RemoteViews? = null
+    override fun getViewTypeCount() = 1
+    override fun getItemId(position: Int) = position.toLong()
+    override fun hasStableIds() = false
+    override fun onDestroy() { rows = emptyList() }
 }

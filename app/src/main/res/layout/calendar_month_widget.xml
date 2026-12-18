@@ -1,0 +1,12 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:paddingHorizontal="8dp" android:paddingVertical="5dp"
+    android:background="@drawable/calendar_widget_surface">
+    <TextView android:id="@id/widget_heading" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingStart="4dp" android:paddingVertical="3dp"
+        android:singleLine="true" android:text="@string/calendar_widget_month" android:textColor="#FFF2DB" android:textSize="17sp" android:textStyle="bold" />
+    <LinearLayout android:id="@+id/widget_month_weeks" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:orientation="vertical" />
+    <TextView android:id="@id/widget_saved" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingStart="4dp" android:singleLine="true"
+        android:ellipsize="end" android:textColor="#D6B9A5" android:textSize="10sp" />
+    <TextView android:id="@+id/widget_month_agenda" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingStart="4dp" android:paddingTop="4dp"
+        android:maxLines="2" android:ellipsize="end" android:textColor="#FFF2DB" android:textSize="12sp" android:visibility="gone" />
+</LinearLayout>

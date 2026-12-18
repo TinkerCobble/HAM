@@ -1,0 +1,2 @@
+<TextView xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_weekday" android:layout_width="0dp" android:layout_height="wrap_content"
+    android:layout_weight="1" android:gravity="center" android:textColor="#E2B79A" android:textSize="10sp" />
