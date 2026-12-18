@@ -113,6 +113,11 @@ class CalendarMonthWidget : ScheduleWidgetProvider() {
 
     companion object {
         internal fun base(context: Context): RemoteViews =
-            RemoteViews(context.packageName, R.layout.calendar_month_widget)
+            RemoteViews(context.packageName, R.layout.calendar_month_widget).apply {
+                // A launcher can reapply these actions to the existing widget instead of inflating it.
+                removeAllViews(R.id.widget_month_weeks)
+                setTextViewText(R.id.widget_month_agenda, "")
+                setViewVisibility(R.id.widget_month_agenda, View.GONE)
+            }
     }
 }
