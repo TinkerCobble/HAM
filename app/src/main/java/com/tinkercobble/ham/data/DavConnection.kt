@@ -21,10 +21,13 @@ import java.util.concurrent.TimeUnit
 
 object DavConnection {
     const val ICLOUD_URL = "https://caldav.icloud.com/"
+    private const val ICAL_NAMESPACE = "http://apple.com/ns/ical/"
+    private val calendarColorPattern = Regex("#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?")
     private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
     data class DiscoveredCalendar(val url: String, val name: String,
-        val canCreate: Boolean = false, val canUpdate: Boolean = false, val canDelete: Boolean = false)
+        val canCreate: Boolean = false, val canUpdate: Boolean = false, val canDelete: Boolean = false,
+        val color: String? = null)
     data class Discovery(val home: String, val calendars: List<DiscoveredCalendar>)
     data class Resource(val url: String, val etag: String, val ics: ByteArray, val uid: String?)
     data class EventRead(val events: List<AgendaEvent>, val unsupportedRecurring: Int,
@@ -62,6 +65,7 @@ object DavConnection {
             (if (collection.canCreate) 1 else 0) or (if (collection.canUpdate) 4 else 0) or
                 (if (collection.canDelete) 2 else 0),
             if (account.kind == DavKind.ICLOUD) "iCloud" else "CalDAV",
+            haColor = collection.color,
             provider = CalendarProviderKind.CALDAV,
             logicalIdentity = CalendarLogicalIdentity.calDav(collection.url))
     }
@@ -70,8 +74,8 @@ object DavConnection {
         <d:prop><d:current-user-principal/><c:calendar-home-set/></d:prop>
         </d:propfind>""".trimIndent()
     private val listCalendars = """<?xml version="1.0" encoding="utf-8"?>
-        <d:propfind xmlns:d="DAV:">
-        <d:prop><d:displayname/><d:resourcetype/><d:current-user-privilege-set/></d:prop>
+        <d:propfind xmlns:d="DAV:" xmlns:i="http://apple.com/ns/ical/">
+        <d:prop><d:displayname/><d:resourcetype/><d:current-user-privilege-set/><i:calendar-color/></d:prop>
         </d:propfind>""".trimIndent()
     private fun calendarQuery(range: DateRange): String {
         val format = DateTimeFormatter.ofPattern("yyyyMMdd")
@@ -158,13 +162,18 @@ object DavConnection {
             if (!isCalendar) return@mapNotNull null
             val name = props.asSequence().flatMap { it.direct("DAV:", "displayname").asSequence() }
                 .map { it.textContent.trim() }.firstOrNull { it.isNotBlank() } ?: "Calendar"
+            val color = props.asSequence()
+                .flatMap { it.direct(ICAL_NAMESPACE, "calendar-color").asSequence() }
+                .map { it.textContent.trim() }.firstOrNull(calendarColorPattern::matches)
+                ?.let { if (it.length == 9) "#${it.takeLast(2)}${it.substring(1, 7)}" else it }
             val privileges = props.flatMap { it.direct("DAV:", "current-user-privilege-set") }
                 .flatMap { it.direct("DAV:", "privilege") }
             val write = privileges.any { it.direct("DAV:", "write").isNotEmpty() }
             DiscoveredCalendar(url.toString(), name.take(200),
                 write || privileges.any { it.direct("DAV:", "bind").isNotEmpty() },
                 write || privileges.any { it.direct("DAV:", "write-content").isNotEmpty() },
-                write || privileges.any { it.direct("DAV:", "unbind").isNotEmpty() })
+                write || privileges.any { it.direct("DAV:", "unbind").isNotEmpty() },
+                color)
         }.distinctBy { it.url }
     }
 
