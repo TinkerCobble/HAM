@@ -190,4 +190,50 @@ class CalendarWidgetsInstrumentedTest {
         }
     }
 
+
+    @Test fun weeksWidgetUsesIndependentDetailSettingsAndReplacesItsWeekRows() {
+        val day = LocalDate.of(2026, 12, 18)
+        val event = AgendaEvent("sample", "Sample", "Weeks sample", "${day}T09:00:00",
+            "${day}T09:30:00", false, "", "", null, null)
+        val snapshot = CalendarWidgetSnapshot(listOf(event), emptyMap(), null, true)
+        val settings = CalendarWidgetSettings(context)
+        val originalCount = settings.weekCount()
+        val originalDetails = settings.showDetails(ScheduleWidget.WEEKS)
+        val originalMonthDetails = settings.showDetails(ScheduleWidget.MONTH)
+        val originalTimes = settings.weeksShowTimes()
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        try {
+            assertTrue(settings.setWeekCount(4))
+            assertTrue(settings.setDetails(ScheduleWidget.WEEKS, true))
+            assertTrue(settings.setDetails(ScheduleWidget.MONTH, false))
+            assertTrue(settings.setWeeksShowTimes(true))
+            assertEquals(4, CalendarWidgetSettings(context).weekCount())
+            lateinit var rendered: View
+            val widget = CalendarWeeksWidget()
+            instrument.runOnMainSync {
+                rendered = widget.gridViews(context, snapshot, 360, 490, day)
+                    .apply(context, FrameLayout(context))
+                val rows = rendered.findViewById<ViewGroup>(R.id.widget_month_weeks)
+                assertEquals(5, rows.childCount)
+                assertEquals("• Weeks sample",
+                    rendered.findViewById<TextView>(R.id.widget_event_title).text.toString())
+                assertEquals("9:00 AM",
+                    rendered.findViewById<TextView>(R.id.widget_event_time).text.toString())
+            }
+            assertTrue(settings.setWeekCount(2))
+            assertTrue(settings.setDetails(ScheduleWidget.WEEKS, false))
+            instrument.runOnMainSync {
+                widget.gridViews(context, snapshot, 360, 280, day).reapply(context, rendered)
+                assertEquals(3, rendered.findViewById<ViewGroup>(R.id.widget_month_weeks).childCount)
+                assertNull(rendered.findViewById<TextView>(R.id.widget_event_title))
+                assertNull(rendered.findViewById<TextView>(R.id.widget_event_time))
+            }
+        } finally {
+            settings.setWeekCount(originalCount)
+            settings.setDetails(ScheduleWidget.WEEKS, originalDetails)
+            settings.setDetails(ScheduleWidget.MONTH, originalMonthDetails)
+            settings.setWeeksShowTimes(originalTimes)
+        }
+    }
+
 }

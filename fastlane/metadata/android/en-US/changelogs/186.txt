@@ -1,0 +1,1 @@
+Added the resizable Weeks widget. Choose one to four weeks and select its calendars, event titles, and start times in Settings. Tap a date to open its full day.
