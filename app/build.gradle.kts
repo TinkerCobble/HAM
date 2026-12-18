@@ -16,8 +16,8 @@ android {
         applicationId = "com.tinkercobble.ham"
         minSdk = 28
         targetSdk = 36
-        versionCode = 184
-        versionName = "0.3.68"
+        versionCode = 186
+        versionName = "0.3.70"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resValue("string", "app_name", productName)
         buildConfigField("String", "APP_NAME", "\"$productName\"")

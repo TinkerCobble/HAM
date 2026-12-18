@@ -26,6 +26,19 @@ internal class CalendarWidgetSettings(context: Context) {
     fun setMonthShowsTimes(enabled: Boolean): Boolean =
         prefs.edit().putBoolean("month-show-times", enabled).commit()
 
+    fun weekCount(): Int = prefs.getInt("weeks-count", 1)
+        .coerceIn(com.tinkercobble.ham.data.WidgetSchedule.weekCounts)
+
+    fun setWeekCount(count: Int): Boolean {
+        require(count in com.tinkercobble.ham.data.WidgetSchedule.weekCounts)
+        return prefs.edit().putInt("weeks-count", count).commit()
+    }
+
+    fun weeksShowTimes(): Boolean = prefs.getBoolean("weeks-show-times", false)
+
+    fun setWeeksShowTimes(enabled: Boolean): Boolean =
+        prefs.edit().putBoolean("weeks-show-times", enabled).commit()
+
     fun todayOnly(): Boolean = prefs.getBoolean("upcoming-today-only", false)
 
     fun setTodayOnly(enabled: Boolean): Boolean =
@@ -34,8 +47,11 @@ internal class CalendarWidgetSettings(context: Context) {
     private fun key(widget: ScheduleWidget, property: String) =
         "${widget.name}-$property-${digest(scope)}"
 
-    private fun detailsKey(widget: ScheduleWidget) =
-        if (widget == ScheduleWidget.UPCOMING) "show-details" else "month-show-details"
+    private fun detailsKey(widget: ScheduleWidget) = when (widget) {
+        ScheduleWidget.UPCOMING -> "show-details"
+        ScheduleWidget.MONTH -> "month-show-details"
+        ScheduleWidget.WEEKS -> "weeks-show-details"
+    }
 
     companion object {
         fun scope(context: Context): String = HomeAssistantClient(context).server ?: "android-device"
