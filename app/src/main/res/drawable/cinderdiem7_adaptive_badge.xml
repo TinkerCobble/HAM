@@ -1,8 +1,9 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#302019"
-        android:strokeColor="#FFBD82" android:strokeWidth="0.8"
-        android:pathData="M71,66a6,6 0,1 0,0 12a6,6 0,1 0,0 -12z" />
-    <path android:fillColor="#FFD9B3" android:pathData="M68.2,68.7h5.9v1.3l-2.9,5.2h-1.8l3,-5.1h-4.2z" />
+    <group android:translateX="22" android:translateY="22">
+        <path android:strokeColor="@color/ember_icon_binding"
+            android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M42,40 H50 L44,52" />
+    </group>
 </vector>

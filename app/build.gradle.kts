@@ -16,8 +16,8 @@ android {
         applicationId = if (tabletPilot.get()) "com.tinkercobble.ham" else "com.tinkercobble.cinderdiem7"
         minSdk = 25
         targetSdk = 36
-        versionCode = if (tabletPilot.get()) 186 else 2
-        versionName = "1.0.1"
+        versionCode = if (tabletPilot.get()) 187 else 3
+        versionName = "1.0.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resValue("string", "app_name", productName)
         buildConfigField("String", "APP_NAME", "\"$productName\"")
