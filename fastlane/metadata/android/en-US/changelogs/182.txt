@@ -1,0 +1,1 @@
+Fix the Month widget so it stays readable after refreshes and resizing. Your existing pinned widget refreshes in place.

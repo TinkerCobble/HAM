@@ -112,4 +112,31 @@ class CalendarWidgetsInstrumentedTest {
         assertNull(CalendarWidgetNavigation.parse(dayIntent.putExtra("widget_day", "bad date")))
         assertNull(CalendarWidgetNavigation.parse(Intent(Intent.ACTION_VIEW)))
     }
+
+    @Test fun monthRefreshReplacesRowsAndResetsTheAgendaWhenResized() {
+        val snapshot = CalendarWidgetSnapshot(emptyList(), emptyMap(), null, true)
+        val today = LocalDate.of(2026, 12, 18)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val widget = CalendarMonthWidget()
+            val host = FrameLayout(context)
+            val tall = widget.monthViews(context, snapshot, 390, 330, today)
+            val view = tall.apply(context, host)
+            val grid = view.findViewById<ViewGroup>(R.id.widget_month_weeks)
+            val originalRows = grid.childCount
+            val agenda = view.findViewById<TextView>(R.id.widget_month_agenda)
+            assertEquals(View.VISIBLE, agenda.visibility)
+
+            repeat(3) {
+                widget.monthViews(context, snapshot, 390, 330, today).reapply(context, view)
+                assertEquals(originalRows, grid.childCount)
+            }
+            val compact = widget.monthViews(context, snapshot, 230, 185, today.plusMonths(1))
+            val expectedRows = compact.apply(context, host)
+                .findViewById<ViewGroup>(R.id.widget_month_weeks).childCount
+            compact.reapply(context, view)
+            assertEquals(expectedRows, grid.childCount)
+            assertEquals(View.GONE, agenda.visibility)
+            assertEquals("", agenda.text.toString())
+        }
+    }
 }

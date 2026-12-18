@@ -78,6 +78,8 @@ class SettingsNavigationInstrumentedTest {
         try {
             ScheduleWidget.entries.forEach { settings.setSelection(it, null) }
             tap("Widgets")
+            // Let the initial provider refresh finish before supplying this test's own sources.
+            compose.waitUntil(timeoutMillis = 20_000) { !model.loading.value }
             compose.runOnIdle {
                 model.calendars.value = listOf(first, second)
                 model.calendarPreferences.value = model.calendarPreferences.value.copy(
