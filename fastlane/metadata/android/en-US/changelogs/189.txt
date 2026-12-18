@@ -1,0 +1,1 @@
+Add an optional Nextcloud task list with shared tasks and setup help in the app.
