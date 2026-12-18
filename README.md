@@ -1,28 +1,11 @@
-# HAM — Home Agenda Manager
+# CinderDiem7
 
-HAM is a native Android agenda for calendars the user chooses to connect. Home Assistant and each calendar provider own their records. HAM has no TinkerCobble account, ads, analytics, AI scheduler, or hosted calendar backend.
+CinderDiem7 is the Android 7.1-and-later edition of CinderDiem. It uses the independent application ID `com.tinkercobble.cinderdiem7`. It provides an offline agenda and can connect to Android calendars or to a user-configured HTTPS CalDAV server. Tablets can independently hide their navigation menu and Month calendar list.
 
-## Public release
+The application and its project artwork are GPL-3.0-only. See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
-This repository contains the canonical HAM 0.3.62 (versionCode 178) source for `com.tinkercobble.ham`. The signed APK and matching source archive are distributed from [TinkerCobble's HAM page](https://tinkercobble.com/ham/) after release checks. This public repository contains an audited standalone source snapshot; private development Git history and signing material are not included. The older `.dev` package is separate and remains available only for migration compatibility.
+## Build from source
 
-HAM 0.3.62 gives Month view a calendar picker, highlights all-day events, and expands each week to show every event from the visible calendars. See [status](docs/STATUS.md) for current validation and acceptance.
+Use an OpenJDK 21 installation, the Android SDK with platform 37, and the checked-in Gradle wrapper. Build the unsigned release with `./gradlew :app:assembleRelease`. Run `./gradlew :app:lintRelease :app:testDebugUnitTest` for local checks. Distribution builds use a release signing key held outside source. The app uses repository-managed updates.
 
-## Build
-
-Install JDK 21 and Android SDK platform 37. This source uses the Gradle 9.8.0 wrapper. From the repository root:
-
-```powershell
-.\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
-python scripts/privacy_check.py
-```
-
-The release task produces an **unsigned** APK. The signed production APK uses protected signing material outside this repository; a local debug or unsigned build cannot update an installed production app. This source snapshot's clean release APK matched the private candidate in all package entries except build-generated version-control metadata. The signed APK itself is not stored in Git.
-
-## Accounts and data
-
-HAM connects directly to the user's Home Assistant and supported calendar providers. Calendar choices and protected credentials stay in Android app-private storage. Calendar writes are offered only where the selected provider reports the required capability. Offline changes can remain queued for review; provider records are authoritative. See the [privacy data flow](docs/PRIVACY_DATA_FLOW.md) and the [website privacy policy](https://tinkercobble.com/ham/privacy/).
-
-## License and notices
-
-HAM-authored code and project-owned icon artwork are [GPL-3.0-only](LICENSE). Third-party components retain their licenses; see [notices](THIRD_PARTY_NOTICES.md) and [OCR license materials](third_party_licenses/tesseract4android-4.9.0/). Report security issues privately to [support@tinkercobble.com](mailto:support@tinkercobble.com); keep credentials, private calendar data, and screenshots out of public issues.
+The tagged source builds the corresponding release from this branch. [CinderCat Apps](https://apps.cindercat.cc/cinderdiem7/) documents distribution and compatibility.

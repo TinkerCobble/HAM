@@ -1,9 +1,7 @@
-CinderDiem is a private, personal, offline-first calendar, agenda, reminder, and home scheduling application. Formerly HAM, it is a CinderCat app published by TinkerCobble.
+CinderDiem7 is a calendar and agenda app for Android 7.1 and later. It uses its own app ID and local settings and can coexist with CinderDiem.
 
-Seize the day before sunlight fades.
+On tablets, collapse the navigation menu and the Month calendar list independently. The app remembers both choices between launches.
 
-View your calendar by day, month, next seven days, or three days. Select calendars, find open time, and add events on supported writable calendars. Browse previously loaded events offline. Local reminders, including optional Keep until Done reminders, run on this device.
+Use Android calendars or connect an HTTPS CalDAV server. Calendar access and online connections are optional. Local reminders and home-screen widgets are available. Some launchers require adding widgets from the launcher’s widget picker.
 
-Connect to your own Home Assistant, Android calendars, CalDAV, or read-only ICS subscriptions. Calendar data stays with your device and chosen providers. The app has no TinkerCobble account, advertising, or analytics. Optional preferences sync connects directly to a server you choose.
-
-Your Time. Your Agenda. Your Privacy.
+CinderDiem7 is licensed GPL-3.0-only. It has no advertising or analytics. Install updates through your chosen app repository.

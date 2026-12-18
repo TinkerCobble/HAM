@@ -1,0 +1,1 @@
+First CinderDiem7 release. Collapse tablet side panels, use colors provided by CalDAV, and switch calendar formats without the Month transition crash.

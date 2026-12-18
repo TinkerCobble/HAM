@@ -2,6 +2,7 @@ package com.tinkercobble.ham
 
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.os.Build
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -93,7 +94,7 @@ internal fun CalendarWidgetSettingsContent(model: HamViewModel) {
             }
         }
         val launcher = remember(context) { AppWidgetManager.getInstance(context) }
-        if (launcher.isRequestPinAppWidgetSupported) {
+        if (Build.VERSION.SDK_INT >= 26 && launcher.isRequestPinAppWidgetSupported) {
             OutlinedButton(onClick = {
                 val receiver = when (widget) {
                     ScheduleWidget.UPCOMING -> HamAgendaWidget::class.java

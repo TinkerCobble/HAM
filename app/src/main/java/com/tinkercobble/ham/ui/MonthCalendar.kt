@@ -52,6 +52,7 @@ import com.tinkercobble.ham.data.EventGroups
 import com.tinkercobble.ham.data.MonthLayout
 import com.tinkercobble.ham.data.SavedGroupSelection
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 
@@ -149,12 +150,12 @@ internal fun CalendarVisibilityPane(
 }
 
 @Composable
-internal fun MonthGrid(model: HamViewModel, onDayClick: (LocalDate) -> Unit) {
-    val range = model.calendarRange()
+internal fun MonthGrid(model: HamViewModel, month: YearMonth, onDayClick: (LocalDate) -> Unit) {
+    val monthStart = month.atDay(1)
     val locale = LocalConfiguration.current.locales[0]
     val firstDay = model.weekStart.value.firstDay(locale)
-    val weeks = remember(range, firstDay) {
-        MonthLayout.cells(range.start, range.days.size, firstDay).chunked(7)
+    val weeks = remember(month, firstDay) {
+        MonthLayout.cells(monthStart, month.lengthOfMonth(), firstDay).chunked(7)
     }
     val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("EEE, MMM d", locale) }
     val visibleEvents = model.visibleEvents
@@ -174,7 +175,7 @@ internal fun MonthGrid(model: HamViewModel, onDayClick: (LocalDate) -> Unit) {
             HorizontalDivider(color = lines)
             weeks.forEach { week ->
                 val days = week.map { date ->
-                    val inMonth = range.contains(date)
+                    val inMonth = YearMonth.from(date) == month
                     MonthDay(
                         date = date,
                         inMonth = inMonth,

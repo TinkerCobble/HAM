@@ -531,9 +531,30 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
         }
     }
     val destinations = listOf("Today", "Calendar", "Quick Add", "More")
+    val wide = LocalConfiguration.current.screenWidthDp >= 600
+    val panelPrefs = remember(context) { context.getSharedPreferences("side_panels", android.content.Context.MODE_PRIVATE) }
+    var showNavigation by remember(panelPrefs) { mutableStateOf(panelPrefs.getBoolean("navigation_visible", true)) }
+    var showCalendarList by remember(panelPrefs) { mutableStateOf(panelPrefs.getBoolean("calendar_list_visible", true)) }
     Scaffold(topBar = {
         TopAppBar(title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (wide) {
+                    val label = if (showNavigation) "Hide navigation menu" else "Show navigation menu"
+                    Box(Modifier.size(48.dp).semantics { contentDescription = label }
+                        .clickable(role = Role.Button) {
+                            showNavigation = !showNavigation
+                            panelPrefs.edit().putBoolean("navigation_visible", showNavigation).apply()
+                        }, contentAlignment = Alignment.Center) {
+                        val lineColor = MaterialTheme.colorScheme.onSurface
+                        androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
+                            for (row in 1..3) {
+                                val y = size.height * row / 4f
+                                drawLine(lineColor, androidx.compose.ui.geometry.Offset(size.width * .15f, y),
+                                    androidx.compose.ui.geometry.Offset(size.width * .85f, y), strokeWidth = 2.dp.toPx())
+                            }
+                        }
+                    }
+                }
                 if (pageHistory.isNotEmpty()) Box(Modifier.size(40.dp)
                     .clickable(onClickLabel = "Back to previous screen") { goBack() },
                     contentAlignment = Alignment.Center) {
@@ -567,10 +588,9 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
             }
         })
     }) { insets ->
-        BoxWithConstraints(Modifier.fillMaxSize().padding(insets)) {
-            val wide = maxWidth >= 600.dp
+        Box(Modifier.fillMaxSize().padding(insets)) {
             Row(Modifier.fillMaxSize()) {
-                if (wide) {
+                if (wide && showNavigation) {
                     Surface(modifier = Modifier.width(180.dp), tonalElevation = 2.dp) {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -604,6 +624,11 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                     onExport = { exportDay = it }, focusEvent = focusExistingEvent,
                                     onFocusConsumed = { focusExistingEvent = null }) { eventCopy = it; showPage("Quick Add") }
                                 "Calendar" -> CalendarPage(model, calendarScroll, ::openCalendars,
+                                    showSidePane = showCalendarList,
+                                    onToggleSidePane = {
+                                        showCalendarList = !showCalendarList
+                                        panelPrefs.edit().putBoolean("calendar_list_visible", showCalendarList).apply()
+                                    },
                                     onCopy = { eventCopy = it; showPage("Quick Add") },
                                     onDayClick = {
                                         if (model.calendarView.value == CalendarView.MONTH &&
@@ -1114,12 +1139,13 @@ private fun DayExportDialog(day: LocalDate?, visibleEvents: List<AgendaEvent>, o
 
 @Composable
 private fun CalendarPage(model: HamViewModel, scroll: androidx.compose.foundation.lazy.LazyListState,
-    openCalendars: (String?) -> Unit, onCopy: (EventCopyRequest) -> Unit, onDayClick: (LocalDate) -> Unit,
+    openCalendars: (String?) -> Unit, showSidePane: Boolean, onToggleSidePane: () -> Unit,
+    onCopy: (EventCopyRequest) -> Unit, onDayClick: (LocalDate) -> Unit,
     focusEvent: AgendaEvent? = null, onFocusConsumed: () -> Unit = {}) {
-    val range = model.calendarRange()
-    val month = model.calendarView.value == CalendarView.MONTH
+    val format = model.calendarView.value
+    val range = format.range(model.calendarAnchor.value)
+    val month = format == CalendarView.MONTH
     LaunchedEffect(range.start, model.calendarView.value) { scroll.scrollToItem(0) }
-    var showSidePane by rememberSaveable { mutableStateOf(true) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
@@ -1148,8 +1174,8 @@ private fun CalendarPage(model: HamViewModel, scroll: androidx.compose.foundatio
                         )
                         if (month) {
                             TextButton(onClick = {
-                                if (inlinePane) showSidePane = !showSidePane else scope.launch { drawer.open() }
-                            }) { Text(if (inlinePane && showSidePane) "Hide list" else "Calendars") }
+                                if (inlinePane) onToggleSidePane() else scope.launch { drawer.open() }
+                            }) { Text(if (inlinePane && showSidePane) "Hide calendars" else "Calendars") }
                             OutlinedButton(onClick = { model.moveCalendar(-1) },
                                 modifier = Modifier.size(48.dp).semantics { contentDescription = "Previous month" },
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("‹") }
@@ -1245,7 +1271,8 @@ private fun AgendaContent(model: HamViewModel, days: List<LocalDate>, openCalend
         LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxSize().testTag("calendar-agenda").graphicsLayer { translationX = slide.value }) {
             if (month) {
-                item(key = "month-grid") { MonthGrid(model, requireNotNull(onDayClick)) }
+                val visibleMonth = java.time.YearMonth.from(days.first())
+                item(key = "month-grid") { MonthGrid(model, visibleMonth, requireNotNull(onDayClick)) }
                 if (monthSections.isEmpty()) item(key = "month-empty") {
                     Text("No events in the next 12 months", style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(vertical = 16.dp))

@@ -11,7 +11,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 APP = ROOT / "app/src/main"
 EXPECTED_PERMISSIONS = {
     "android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE",
-    "android.permission.REQUEST_INSTALL_PACKAGES", "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION",
     "com.tinkercobble.ham.legacy.MIGRATE",
     "android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR",
     "android.permission.POST_NOTIFICATIONS", "android.permission.SCHEDULE_EXACT_ALARM",
@@ -26,8 +25,9 @@ EXPECTED_LIBRARIES = {
 }
 ALLOWED_HOSTS = {"tinkercobble.com", "your-home-assistant.example",
                  "nominatim.openstreetmap.org", "caldav.icloud.com"}
-# XML parser feature identifiers are URIs, not HAM network destinations.
-XML_FEATURE_URIS = ("http://apache.org/xml/features/", "http://xml.org/sax/features/")
+# XML protocol identifiers are URIs, independent of network destinations.
+XML_FEATURE_URIS = ("http://apache.org/xml/features/", "http://xml.org/sax/features/",
+                    "http://apple.com/ns/ical/")
 
 
 def check() -> list[str]:
@@ -58,8 +58,9 @@ def check() -> list[str]:
     if libraries != EXPECTED_LIBRARIES:
         errors.append(f"Dependency inventory changed: {sorted(libraries ^ EXPECTED_LIBRARIES)}")
     build = (ROOT / "app/build.gradle.kts").read_text(encoding="utf-8")
-    if 'applicationId = "com.tinkercobble.ham"' not in build or 'productFlavors' in build:
-        errors.append("Canonical package or single-variant build changed")
+    if ('else "com.tinkercobble.cinderdiem7"' not in build or 'productFlavors' in build
+            or 'if (tabletPilot.get()) it.enable = false' not in build):
+        errors.append("CinderDiem7 release package or pilot isolation changed")
     links = (APP / "java/com/tinkercobble/ham/PublisherLinks.kt").read_text(encoding="utf-8")
     product_identity = all(declaration in links for declaration in (
         'const val HOST = "tinkercobble.com"', 'const val HOME = "https://$HOST/"',

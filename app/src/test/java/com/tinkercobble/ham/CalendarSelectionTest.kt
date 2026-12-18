@@ -23,7 +23,7 @@ class CalendarSelectionTest {
         val result = CalendarSelection.reconcileAndroidChoices(prefs, setOf(cached.id),
             listOf(discovered), listOf(cached), emptyMap())
 
-        assertEquals("CinderDiem local · this device", discovered.displaySource)
+        assertEquals("${BuildConfig.APP_NAME} local · this device", discovered.displaySource)
         assertEquals(prefs, result.preferences)
         assertEquals(setOf(cached.id), result.visibleIds)
     }

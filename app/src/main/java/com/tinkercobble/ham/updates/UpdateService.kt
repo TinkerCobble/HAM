@@ -31,9 +31,12 @@ object UpdateService {
     private const val APK_NAME = "ham-update.apk"
     private const val APK_MIME = "application/vnd.android.package-archive"
 
-    fun shouldAutoCheck(context: Context): Boolean = true
+    fun shouldAutoCheck(context: Context): Boolean = context.packageName == UpdatePolicy.PACKAGE
 
     suspend fun check(context: Context, manual: Boolean): UpdateCheckResult = withContext(Dispatchers.IO) {
+        if (!shouldAutoCheck(context)) {
+            return@withContext UpdateCheckResult(if (manual) "This build is installed manually." else "")
+        }
         cleanupObsoleteDownload(context)
         try {
             val connection = open(UpdatePolicy.FEED_URL, 8_000)
@@ -150,7 +153,8 @@ object UpdateService {
             }
         }
 
-    fun canInstall(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
+    fun canInstall(context: Context): Boolean = Build.VERSION.SDK_INT >= 26 &&
+        context.packageManager.canRequestPackageInstalls()
 
     /** Hand a checksum, package and signer verified APK to Android's self-update API. */
     @RequiresApi(31)

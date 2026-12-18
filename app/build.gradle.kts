@@ -6,18 +6,18 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
-val productName = "CinderDiem"
+val productName = "CinderDiem7"
+val tabletPilot = providers.gradleProperty("cinderDiem7Pilot").map(String::toBoolean).orElse(false)
 
 android {
     namespace = "com.tinkercobble.ham"
     compileSdk = 37
     defaultConfig {
-        // Canonical package chosen by the owner; legacy .dev remains installed until migration acceptance.
-        applicationId = "com.tinkercobble.ham"
-        minSdk = 28
+        applicationId = if (tabletPilot.get()) "com.tinkercobble.ham" else "com.tinkercobble.cinderdiem7"
+        minSdk = 25
         targetSdk = 36
-        versionCode = 184
-        versionName = "0.3.68"
+        versionCode = if (tabletPilot.get()) 185 else 1
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resValue("string", "app_name", productName)
         buildConfigField("String", "APP_NAME", "\"$productName\"")
@@ -25,7 +25,7 @@ android {
     buildTypes {
         // A debug APK must never share the signed, data-bearing package identity.
         debug {
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = if (tabletPilot.get()) ".cinderdiem7" else ".debug"
             isMinifyEnabled = false
         }
         release {
@@ -36,9 +36,14 @@ android {
     }
     buildFeatures { compose = true; buildConfig = true; resValues = true }
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) {
+    if (tabletPilot.get()) it.enable = false
 }
 
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
@@ -72,6 +77,7 @@ tasks.matching { it.name == "connectedDebugAndroidTest" }.configureEach {
 }
 
 dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
