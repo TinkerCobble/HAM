@@ -78,6 +78,11 @@ internal fun CalendarWidgetSettingsContent(model: HamViewModel) {
                 ScheduleWidgetProvider.request(context, widget, clear = true)
             }
         }
+        if (widget == ScheduleWidget.MONTH) {
+            WidgetCheckbox("Show event times in Month", model.monthShowsTimes.value) { checked ->
+                error = !model.setMonthShowsTimes(checked)
+            }
+        }
         if (widget == ScheduleWidget.UPCOMING) {
             WidgetCheckbox("Show only today", todayOnly) { checked ->
                 error = !settings.setTodayOnly(checked)
@@ -129,7 +134,7 @@ internal fun CalendarWidgetSettingsContent(model: HamViewModel) {
 }
 
 @Composable
-private fun WidgetCheckbox(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun WidgetCheckbox(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Checkbox, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked, onCheckedChange = null)

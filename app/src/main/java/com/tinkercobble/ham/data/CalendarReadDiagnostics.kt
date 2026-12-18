@@ -13,13 +13,28 @@ enum class CalendarReadError(val label: String) {
     UNPARSEABLE_DATA("Some CalDAV item data could not be parsed"),
     UNVERIFIED_METADATA("Some CalDAV item metadata could not be verified"),
     UNAVAILABLE("Calendar could not be reached"),
+    PROVIDER_ERROR("Calendar provider returned a server error"),
+    NOT_FOUND("Calendar is no longer available from its provider"),
+    TIMEOUT("Calendar provider took too long to respond"),
     OTHER("Calendar read failed");
 
     companion object {
+        fun from(error: Throwable): CalendarReadError = when (error) {
+            is java.net.SocketTimeoutException -> TIMEOUT
+            is java.net.UnknownHostException, is java.net.ConnectException,
+            is java.net.NoRouteToHostException, is javax.net.ssl.SSLException -> UNAVAILABLE
+            else -> from(error.message.orEmpty())
+        }
+
         /** Persist a fixed category, never a server response or private exception string. */
         fun from(message: String): CalendarReadError {
             val value = message.lowercase()
+            entries.firstOrNull { it.label.equals(message, ignoreCase = true) }?.let { return it }
+            val code = Regex("""\(([45][0-9]{2})\)""").find(value)?.groupValues?.get(1)?.toInt()
             return when {
+                code == 401 || code == 403 -> AUTH
+                code == 404 || code == 410 -> NOT_FOUND
+                code != null && code >= 500 -> PROVIDER_ERROR
                 "caldav item data was missing" in value -> MISSING_DATA
                 "caldav item data could not be parsed" in value -> UNPARSEABLE_DATA
                 "caldav item metadata could not be verified" in value -> UNVERIFIED_METADATA
@@ -27,6 +42,7 @@ enum class CalendarReadError(val label: String) {
                 "permission" in value -> PERMISSION
                 "unsupported" in value || "recurrence" in value -> UNSUPPORTED
                 "some" in value || "partial" in value -> PARTIAL
+                listOf("timeout", "timed out", "took too long").any { it in value } -> TIMEOUT
                 listOf("unavailable", "network", "offline", "reach").any { it in value } -> UNAVAILABLE
                 else -> OTHER
             }
