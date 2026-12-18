@@ -1382,8 +1382,10 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
         savePosition()
         refresh()
     }
+    val todayFocus = androidx.compose.runtime.mutableIntStateOf(0)
+
     fun showTodayInFormat(nextFormat: Boolean) {
-        val format = if (nextFormat) calendarView.value.next() else calendarPreferences.value.defaultView
+        val format = if (nextFormat) calendarView.value.next() else calendarView.value
         val current = LocalDate.now()
         actualToday.value = current
         calendarAnchor.value = current
@@ -1391,7 +1393,12 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
         monthDayOverride.value = null
         dayBrowsing.value = false
         activeAgenda.value = "Calendar"
-        setView(format)
+        todayFocus.intValue++
+        if (format != calendarView.value) setView(format) else {
+            navigationDirection.intValue = 0
+            savePosition()
+            refresh()
+        }
     }
     fun setDefaultCalendarView(value: CalendarView) {
         setCalendarPreferences(calendarPreferences.value.copy(defaultView = value, view = calendarView.value))
@@ -1869,6 +1876,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun move(days: Long) { navigationDirection.intValue = days.toInt(); selectedDate.value = selectedDate.value.plusDays(days); dayBrowsing.value = true; savePosition(); refresh() }
     fun today() {
+        todayFocus.intValue++
         navigationDirection.intValue = 0
         val current = LocalDate.now()
         selectedDate.value = current
@@ -1892,6 +1900,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
         else calendarView.value = default
         dayBrowsing.value = false
         navigationDirection.intValue = 0
+        todayFocus.intValue++
         if (changed) { savePosition(); refresh() }
     }
     fun beginAuth(address: String) = viewModelScope.launch {
