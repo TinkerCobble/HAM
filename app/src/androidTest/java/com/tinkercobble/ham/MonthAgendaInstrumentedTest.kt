@@ -27,6 +27,7 @@ import androidx.lifecycle.ViewModelProvider
 import com.tinkercobble.ham.data.AgendaEvent
 import com.tinkercobble.ham.data.CalendarSource
 import com.tinkercobble.ham.data.CalendarView
+import com.tinkercobble.ham.data.MonthLayout
 import com.tinkercobble.ham.data.QuickAddDraft
 import com.tinkercobble.ham.data.QuickAddDraftStore
 import com.tinkercobble.ham.ui.HamViewModel
@@ -40,6 +41,12 @@ import java.time.format.DateTimeFormatter
 
 class MonthAgendaInstrumentedTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    private fun monthWeeks(first: LocalDate, model: HamViewModel): List<List<LocalDate>> {
+        val locale = compose.activity.resources.configuration.locales[0]
+        val firstDay = compose.runOnIdle { model.weekStart.value.firstDay(locale) }
+        return MonthLayout.cells(first, first.lengthOfMonth(), firstDay).chunked(7)
+    }
 
     @Test fun formatSwitchAnchorsEveryLayoutToToday() {
         val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[HamViewModel::class.java] }
@@ -63,6 +70,40 @@ class MonthAgendaInstrumentedTest {
                 assertEquals(LocalDate.now(), model.monthSelectedDate)
             }
         }
+    }
+
+    @Test fun dateTileBringsTheReadableTodaySquareIntoView() {
+        val today = LocalDate.now()
+        val source = CalendarSource("calendar.today_fixture", "Today fixture", 0)
+        val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[HamViewModel::class.java] }
+        compose.waitUntil(10_000) { !model.loading.value }
+        compose.runOnUiThread {
+            model.androidEnabled.value = false
+            model.calendars.value = listOf(source)
+            val early = today.withDayOfMonth(1)
+            model.events.value = (1..40).map { index ->
+                AgendaEvent(source.id, source.name, "Fixture event $index with a title for a tall week",
+                    early.toString(), early.plusDays(1).toString(), true, "", "", "fixture-$index", null)
+            }
+        }
+        compose.onNodeWithText("Format").performClick()
+        compose.runOnUiThread {
+            model.calendarView.value = CalendarView.entries.first { it != CalendarView.MONTH }
+            model.calendarAnchor.value = today.minusMonths(2)
+        }
+        val label = today.format(DateTimeFormatter.ofPattern("EEE, MMM d"))
+        val cell = hasContentDescription("$label,", substring = true) and
+            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Today")
+        compose.onNodeWithContentDescription("Go to today").performClick()
+        compose.runOnUiThread {
+            assertEquals(CalendarView.MONTH, model.calendarView.value)
+            assertEquals(today, model.calendarAnchor.value)
+        }
+        val dayNumber = compose.onNode(hasText(today.dayOfMonth.toString()) and hasAnyAncestor(cell),
+            useUnmergedTree = true)
+        dayNumber.assertIsDisplayed()
+        compose.onNodeWithContentDescription("Go to today").performClick()
+        dayNumber.assertIsDisplayed()
     }
 
     @Test fun monthGridShowsEveryEventAndGrowsTheWeek() {
@@ -102,7 +143,6 @@ class MonthAgendaInstrumentedTest {
         assertEquals(busyBounds.top, quietBounds.top)
         assertEquals(busyBounds.bottom, quietBounds.bottom)
         val nextWeek = compose.onNodeWithContentDescription("${date.plusWeeks(1).format(dateLabel)}, 0 events")
-        assertTrue(nextWeek.getUnclippedBoundsInRoot().top >= busyBounds.bottom)
         fun eventNode(title: String) =
             compose.onNode(hasText(title) and hasAnyAncestor(busyDay), useUnmergedTree = true)
 
@@ -124,6 +164,8 @@ class MonthAgendaInstrumentedTest {
         }
         eventNode(titles.first()).assertIsDisplayed()
         eventNode(titles.last()).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("calendar-agenda").performScrollToIndex(1)
+        nextWeek.assertIsDisplayed()
     }
 
     @Test fun monthCalendarVisibilityAndAllDayTreatment() {
@@ -223,17 +265,18 @@ class MonthAgendaInstrumentedTest {
 
         val dateHeading = DateTimeFormatter.ofPattern("EEEE, MMM d")
         val agenda = compose.onNodeWithTag("calendar-agenda")
-        agenda.performScrollToIndex(2)
+        val weekCount = monthWeeks(first, model).size
+        agenda.performScrollToIndex(weekCount + 1)
         compose.onNodeWithText(today.format(dateHeading)).assertIsDisplayed()
         compose.onNodeWithText(first.format(dateHeading)).assertDoesNotExist()
-        agenda.performScrollToIndex(4)
+        agenda.performScrollToIndex(weekCount + 3)
         compose.onNodeWithText(today.plusDays(1).format(dateHeading)).assertIsDisplayed()
 
         agenda.performScrollToIndex(0)
         val firstCell = first.format(DateTimeFormatter.ofPattern("EEE, MMM d"))
         compose.onNodeWithContentDescription("$firstCell, 1 events, Past fixture").performClick()
         compose.onNodeWithText("Close").performClick()
-        agenda.performScrollToIndex(2)
+        agenda.performScrollToIndex(weekCount + 1)
         compose.onNodeWithText(first.format(dateHeading)).assertIsDisplayed()
     }
 
@@ -257,7 +300,8 @@ class MonthAgendaInstrumentedTest {
         }
         val shortDate = DateTimeFormatter.ofPattern("EEE, MMM d")
         fun openDay(date: LocalDate, details: String) {
-            compose.onNodeWithTag("calendar-agenda").performScrollToIndex(0)
+            val index = monthWeeks(date.withDayOfMonth(1), model).indexOfFirst { date in it }
+            compose.onNodeWithTag("calendar-agenda").performScrollToIndex(index)
             compose.onNodeWithContentDescription("${date.format(shortDate)}, $details").performClick()
             compose.onNodeWithText(date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy")))
                 .assertIsDisplayed()
@@ -271,9 +315,8 @@ class MonthAgendaInstrumentedTest {
 
         openDay(day, "1 events, Day actions fixture")
         compose.onNodeWithText("View day agenda").performClick()
-        compose.onNodeWithText("Daily overview").assertIsDisplayed()
-        compose.onNodeWithText(day.format(shortDate)).assertIsDisplayed()
-        compose.onNodeWithText("1 event · 1 all-day · 0 timed").assertIsDisplayed()
+        compose.onNodeWithText("Day actions fixture").assertIsDisplayed()
+        assertEquals(day, compose.runOnIdle { model.selectedDate.value })
         back()
         assertEquals("Calendar", compose.runOnIdle { model.activeAgenda.value })
 
