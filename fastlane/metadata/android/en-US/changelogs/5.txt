@@ -1,0 +1,1 @@
+Select multiple Nextcloud task lists, or select all at once. Add tasks directly to the list you choose. Existing list selections carry over.
