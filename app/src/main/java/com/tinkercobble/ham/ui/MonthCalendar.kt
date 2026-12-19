@@ -1,8 +1,6 @@
 package com.tinkercobble.ham.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,15 +24,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
@@ -54,9 +53,12 @@ import com.tinkercobble.ham.data.CalendarProviderKind
 import com.tinkercobble.ham.data.EventGroups
 import com.tinkercobble.ham.data.MonthLayout
 import com.tinkercobble.ham.data.SavedGroupSelection
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
+import java.util.Locale
 
 @Composable
 internal fun calendarColor(model: HamViewModel, sourceId: String, providerColor: String?): Color {
@@ -152,28 +154,9 @@ internal fun CalendarVisibilityPane(
 }
 
 @Composable
-internal fun MonthGrid(model: HamViewModel, onDayClick: (LocalDate) -> Unit) {
-    val range = com.tinkercobble.ham.data.CalendarView.MONTH.range(model.calendarAnchor.value)
-    val locale = LocalConfiguration.current.locales[0]
-    val firstDay = model.weekStart.value.firstDay(locale)
-    val weeks = remember(range, firstDay) {
-        MonthLayout.cells(range.start, range.days.size, firstDay).chunked(7)
-    }
-    val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("EEE, MMM d", locale) }
-    val visibleEvents = model.visibleEvents
-    val today = model.actualToday.value
-    val focus = remember { BringIntoViewRequester() }
-    LaunchedEffect(model.todayFocus.intValue, range.start, model.loading.value) {
-        if (range.contains(today) && model.monthSelectedDate == today && model.navigationDirection.intValue == 0) {
-            androidx.compose.runtime.withFrameNanos { }
-            focus.bringIntoView()
-        }
-    }
+internal fun MonthWeekdays(firstDay: DayOfWeek, locale: Locale) {
     val colors = MaterialTheme.colorScheme
-    val lines = colors.outlineVariant.copy(alpha = 0.68f)
-    val sources = model.calendars.value.associateBy { it.id }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val roomy = maxWidth >= 480.dp
+    Surface(color = colors.surface) {
         Column {
             Row(Modifier.fillMaxWidth().padding(bottom = 7.dp)) {
                 MonthLayout.weekdays(firstDay).forEach { day ->
@@ -182,23 +165,32 @@ internal fun MonthGrid(model: HamViewModel, onDayClick: (LocalDate) -> Unit) {
                         style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
             }
-            HorizontalDivider(color = lines)
-            weeks.forEach { week ->
-                val days = week.map { date ->
-                    val inMonth = range.contains(date)
-                    MonthDay(
-                        date = date,
-                        inMonth = inMonth,
-                        selected = date == model.monthSelectedDate,
-                        today = date == model.actualToday.value,
-                        events = if (inMonth) EventGroups.display(CalendarDisplay.onDay(visibleEvents, date))
-                            .map { it.first() } else emptyList(),
-                    )
-                }
-                MonthWeek(days, dateFormat, roomy, model.monthShowsTimes.value, focus, onDayClick) { event ->
-                    calendarColor(model, event.calendarId, sources[event.calendarId]?.haColor)
-                }
-            }
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.68f))
+        }
+    }
+}
+
+@Composable
+internal fun MonthGridWeek(model: HamViewModel, month: YearMonth, week: List<LocalDate>, locale: Locale,
+    onDayClick: (LocalDate) -> Unit) {
+    val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("EEE, MMM d", locale) }
+    val visibleEvents = model.visibleEvents
+    val sources = model.calendars.value.associateBy { it.id }
+    val days = week.map { date ->
+        val inMonth = YearMonth.from(date) == month
+        MonthDay(
+            date = date,
+            inMonth = inMonth,
+            selected = date == model.monthSelectedDate,
+            today = inMonth && date == model.actualToday.value,
+            events = if (inMonth) EventGroups.display(CalendarDisplay.onDay(visibleEvents, date))
+                .map { it.first() } else emptyList(),
+        )
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val roomy = maxWidth >= 480.dp
+        MonthWeek(days, dateFormat, roomy, model.monthShowsTimes.value, onDayClick) { event ->
+            calendarColor(model, event.calendarId, sources[event.calendarId]?.haColor)
         }
     }
 }
@@ -217,7 +209,6 @@ private fun MonthWeek(
     dateFormat: DateTimeFormatter,
     roomy: Boolean,
     showTimes: Boolean,
-    todayFocus: BringIntoViewRequester,
     onSelect: (LocalDate) -> Unit,
     eventColor: @Composable (AgendaEvent) -> Color,
 ) {
@@ -248,18 +239,25 @@ private fun MonthWeek(
                             Offset(width / 2, size.height), width)
                         drawLine(lines, Offset(0f, size.height - width / 2),
                             Offset(size.width, size.height - width / 2), width)
+                        if (day.today) {
+                            val stroke = 2.dp.toPx()
+                            drawRect(colors.primary, Offset(stroke / 2, stroke / 2),
+                                Size(size.width - stroke, size.height - stroke), style = Stroke(stroke))
+                        }
                     }.semantics {
                         contentDescription = "${day.date.format(dateFormat)}, ${day.events.size} events" +
                             day.events.joinToString(prefix = if (day.events.isEmpty()) "" else ", ") { it.summary }
+                        if (day.today) stateDescription = "Today"
                     },
                     shape = RectangleShape,
                     color = when {
+                        day.today -> colors.primary.copy(alpha = 0.12f).compositeOver(colors.surface)
                         day.selected -> colors.primary.copy(alpha = 0.08f).compositeOver(colors.surface)
                         day.inMonth -> colors.surface
                         else -> colors.surfaceContainerLow
                     },
                 ) {
-                    MonthDayContent(day, roomy, showTimes, eventColor, if (day.today) todayFocus else null)
+                    MonthDayContent(day, roomy, showTimes, eventColor)
                 }
             }
         }.mapIndexed { index, measurable ->
@@ -277,7 +275,7 @@ private fun MonthWeek(
 
 @Composable
 private fun MonthDayContent(day: MonthDay, roomy: Boolean, showTimes: Boolean,
-    eventColor: @Composable (AgendaEvent) -> Color, focus: BringIntoViewRequester? = null) {
+    eventColor: @Composable (AgendaEvent) -> Color) {
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth().padding(horizontal = if (roomy) 7.dp else 3.dp, vertical = 5.dp),
@@ -286,10 +284,10 @@ private fun MonthDayContent(day: MonthDay, roomy: Boolean, showTimes: Boolean,
         Text(
             day.date.dayOfMonth.toString(),
             modifier = Modifier.align(Alignment.Start)
-                .then(if (focus == null) Modifier else Modifier.bringIntoViewRequester(focus))
                 .background(if (day.today) colors.primary else Color.Transparent, RoundedCornerShape(6.dp))
-                .padding(horizontal = 5.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.labelMedium,
+                .padding(horizontal = 5.dp, vertical = if (day.today) 3.dp else 2.dp),
+            style = if (day.today) MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp)
+                else MaterialTheme.typography.labelMedium,
             fontWeight = if (day.today || day.selected) FontWeight.Bold else FontWeight.Normal,
             color = when {
                 day.today -> colors.onPrimary
@@ -297,15 +295,16 @@ private fun MonthDayContent(day: MonthDay, roomy: Boolean, showTimes: Boolean,
                 else -> colors.onSurfaceVariant
             },
         )
-        day.events.forEach { event -> MonthGridEvent(event, eventColor(event), roomy, showTimes) }
+        day.events.forEach { event -> MonthGridEvent(event, eventColor(event), roomy, showTimes, day.today) }
     }
 }
 
 @Composable
-private fun MonthGridEvent(event: AgendaEvent, accent: Color, roomy: Boolean, showTimes: Boolean) {
+private fun MonthGridEvent(event: AgendaEvent, accent: Color, roomy: Boolean, showTimes: Boolean, today: Boolean) {
     val scheme = MaterialTheme.colorScheme
     val titleStyle = MaterialTheme.typography.bodySmall.copy(
-        fontSize = if (roomy) 12.sp else 10.sp, lineHeight = if (roomy) 15.sp else 12.sp,
+        fontSize = if (roomy) 12.sp else if (today) 11.sp else 10.sp,
+        lineHeight = if (roomy) 15.sp else if (today) 14.sp else 12.sp,
     )
     if (event.allDay) {
         val fill = accent.copy(alpha = 0.20f).compositeOver(scheme.surface)

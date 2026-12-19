@@ -135,6 +135,7 @@ import com.tinkercobble.ham.data.CalendarReadDiagnosticStore
 import com.tinkercobble.ham.data.CalendarProviderKind
 import com.tinkercobble.ham.data.CalendarSelection
 import com.tinkercobble.ham.data.CalendarView
+import com.tinkercobble.ham.data.MonthLayout
 import com.tinkercobble.ham.data.CalendarDisplay
 import com.tinkercobble.ham.data.WeekStart
 import com.tinkercobble.ham.data.EventGroups
@@ -173,7 +174,8 @@ import com.tinkercobble.ham.data.LocalReminderWhen
 import com.tinkercobble.ham.data.PinnedReminderText
 import com.tinkercobble.ham.ui.HamViewModel
 import com.tinkercobble.ham.ui.CalendarVisibilityPane
-import com.tinkercobble.ham.ui.MonthGrid
+import com.tinkercobble.ham.ui.MonthGridWeek
+import com.tinkercobble.ham.ui.MonthWeekdays
 import com.tinkercobble.ham.ui.calendarColor
 import com.tinkercobble.ham.ui.HamTheme
 import com.tinkercobble.ham.ui.LocalBackupPage
@@ -268,32 +270,32 @@ private fun TodayCalendarButton(date: LocalDate, onClick: () -> Unit) {
     val weekday = date.format(DateTimeFormatter.ofPattern("EEE"))
     val day = date.format(DateTimeFormatter.ofPattern("d"))
     Box(
-        modifier = Modifier.size(48.dp)
+        modifier = Modifier.size(56.dp)
             .semantics { contentDescription = "Go to today" }
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            modifier = Modifier.size(46.dp).clearAndSetSemantics { },
+            modifier = Modifier.size(54.dp).clearAndSetSemantics { },
             shape = RoundedCornerShape(8.dp),
             color = colors.surfaceVariant,
             border = BorderStroke(1.dp, colors.primary),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
-                    Modifier.fillMaxWidth().height(13.dp).background(colors.primary),
+                    Modifier.fillMaxWidth().height(16.dp).background(colors.primary),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(month, color = colors.onPrimary, fontSize = with(density) { 10.dp.toSp() },
-                        lineHeight = with(density) { 11.dp.toSp() },
+                    Text(month, color = colors.onPrimary, fontSize = with(density) { 12.dp.toSp() },
+                        lineHeight = with(density) { 14.dp.toSp() },
                         fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
                 Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
-                    Text(weekday, color = colors.onSurfaceVariant, fontSize = with(density) { 10.dp.toSp() },
-                        lineHeight = with(density) { 11.dp.toSp() }, maxLines = 1)
-                    Text(day, color = colors.onSurface, fontSize = with(density) { 17.dp.toSp() },
-                        lineHeight = with(density) { 18.dp.toSp() }, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(weekday, color = colors.onSurface, fontSize = with(density) { 11.dp.toSp() },
+                        lineHeight = with(density) { 12.dp.toSp() }, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(day, color = colors.onSurface, fontSize = with(density) { 20.dp.toSp() },
+                        lineHeight = with(density) { 21.dp.toSp() }, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
         }
@@ -397,7 +399,6 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
         when (destination) {
             "Today" -> model.enterToday()
             "Calendar" -> {
-                calendarScroll.requestScrollToItem(0)
                 model.showTodayInFormat(nextFormat = page == "Calendar")
             }
         }
@@ -422,7 +423,6 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                 page = "Calendar"
                 pageHistory.clear()
                 model.openAtToday()
-                calendarScroll.requestScrollToItem(0)
             }
             if (event == Lifecycle.Event.ON_STOP)
                 updateSession.stopped(android.os.SystemClock.elapsedRealtime())
@@ -544,10 +544,8 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                 }
                 val today = model.actualToday.value
                 TodayCalendarButton(today) {
-                    if (page == "Calendar") {
-                        calendarScroll.requestScrollToItem(0)
-                        model.showTodayInFormat(nextFormat = false)
-                    } else navigate("Today")
+                    model.showTodayInFormat(nextFormat = false, todaySquare = true)
+                    showPage("Calendar")
                 }
                 Column(Modifier.weight(1f)) {
                     Text(BuildConfig.APP_NAME, style = MaterialTheme.typography.labelSmall,
@@ -1111,11 +1109,6 @@ private fun CalendarPage(model: HamViewModel, scroll: androidx.compose.foundatio
     focusEvent: AgendaEvent? = null, onFocusConsumed: () -> Unit = {}) {
     val range = model.calendarRange()
     val month = model.calendarView.value == CalendarView.MONTH
-    LaunchedEffect(range.start, model.calendarView.value) {
-        if (!month || !range.contains(model.actualToday.value) || model.navigationDirection.intValue != 0) {
-            scroll.scrollToItem(0)
-        }
-    }
     var showSidePane by rememberSaveable { mutableStateOf(true) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -1153,6 +1146,10 @@ private fun CalendarPage(model: HamViewModel, scroll: androidx.compose.foundatio
                         }
                         OutlinedButton(onClick = { model.moveCalendar(1) }, modifier = Modifier.size(48.dp),
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("›") }
+                    }
+                    if (month) {
+                        val locale = LocalConfiguration.current.locales[0]
+                        MonthWeekdays(model.weekStart.value.firstDay(locale), locale)
                     }
                     AgendaContent(model, range.days, openCalendars, Modifier.weight(1f).fillMaxWidth(), month,
                         onCopy, scroll, focusEvent, onFocusConsumed, onDayClick)
@@ -1218,8 +1215,18 @@ private fun AgendaContent(model: HamViewModel, days: List<LocalDate>, openCalend
             if (match != null) { selected = match; onFocusConsumed() }
         }
     }
-    LaunchedEffect(days.firstOrNull(), model.todayFocus.intValue) {
-        if (!month) scroll.scrollToItem(0)
+    val displayedMonth = days.firstOrNull()?.takeIf { month }?.let(java.time.YearMonth::from)
+    val locale = LocalConfiguration.current.locales[0]
+    val firstDay = model.weekStart.value.firstDay(locale)
+    val weeks = remember(displayedMonth, firstDay) {
+        displayedMonth?.let { MonthLayout.cells(it.atDay(1), it.lengthOfMonth(), firstDay).chunked(7) }.orEmpty()
+    }
+    val today = model.actualToday.value
+    LaunchedEffect(displayKey, model.todayFocus.intValue, firstDay, today) {
+        val showToday = displayedMonth == java.time.YearMonth.from(today) &&
+            model.monthSelectedDate == today && model.navigationDirection.intValue == 0
+        val index = if (showToday) weeks.indexOfFirst { today in it }.coerceAtLeast(0) else 0
+        scroll.requestScrollToItem(index)
     }
     val expandedMonths = remember(days.firstOrNull(), month) { mutableStateMapOf<java.time.YearMonth, Boolean>() }
     LaunchedEffect(displayKey) {
@@ -1244,8 +1251,10 @@ private fun AgendaContent(model: HamViewModel, days: List<LocalDate>, openCalend
     PullToRefreshBox(isRefreshing = model.loading.value, onRefresh = model::refresh, modifier = body) {
         LazyColumn(state = scroll, verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxSize().testTag("calendar-agenda").graphicsLayer { translationX = slide.value }) {
-            if (month) {
-                item(key = "month-grid") { MonthGrid(model, requireNotNull(onDayClick)) }
+            if (displayedMonth != null) {
+                items(weeks, key = { "month-week-${it.first()}" }) { week ->
+                    MonthGridWeek(model, displayedMonth, week, locale, requireNotNull(onDayClick))
+                }
                 if (monthSections.isEmpty()) item(key = "month-empty") {
                     Text("No events in the next 12 months", style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(vertical = 16.dp))
