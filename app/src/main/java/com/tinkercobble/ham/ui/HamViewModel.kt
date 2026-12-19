@@ -1384,8 +1384,12 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
     }
     val todayFocus = androidx.compose.runtime.mutableIntStateOf(0)
 
-    fun showTodayInFormat(nextFormat: Boolean) {
-        val format = if (nextFormat) calendarView.value.next() else calendarView.value
+    fun showTodayInFormat(nextFormat: Boolean, todaySquare: Boolean = false) {
+        val format = when {
+            todaySquare -> CalendarView.MONTH
+            nextFormat -> calendarView.value.next()
+            else -> calendarView.value
+        }
         val current = LocalDate.now()
         actualToday.value = current
         calendarAnchor.value = current
