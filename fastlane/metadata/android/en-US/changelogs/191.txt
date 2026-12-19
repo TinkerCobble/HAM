@@ -1,0 +1,1 @@
+Scroll straight to the current week in Month view. The date tile opens today with larger text and a clearer highlight.
