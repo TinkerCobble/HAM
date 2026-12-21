@@ -106,6 +106,37 @@ class MonthAgendaInstrumentedTest {
         dayNumber.assertIsDisplayed()
     }
 
+    @Test fun monthDayShowsSupportingDocumentsAndReturnsToDayMenu() {
+        val day = LocalDate.now()
+        val source = CalendarSource("calendar.document_fixture", "Document fixture", 0)
+        val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[HamViewModel::class.java] }
+        compose.waitUntil(10_000) { !model.loading.value }
+        compose.runOnUiThread {
+            model.androidEnabled.value = false
+            model.calendars.value = listOf(source)
+            model.events.value = listOf(
+                AgendaEvent(source.id, source.name, "Sample schedule", day.toString(),
+                    day.plusDays(1).toString(), true, "Flyer: https://example.org/schedule.pdf",
+                    "", "document-fixture", null),
+                AgendaEvent(source.id, source.name, "No document", day.toString(),
+                    day.plusDays(1).toString(), true, "", "", "plain-fixture", null),
+            )
+        }
+        compose.onNodeWithText("Format").performClick()
+        compose.runOnUiThread {
+            model.calendarView.value = CalendarView.MONTH
+            model.calendarAnchor.value = day
+            model.selectMonthDay(day)
+        }
+        val label = day.format(DateTimeFormatter.ofPattern("EEE, MMM d"))
+        compose.onNode(hasContentDescription("$label, 2 events", substring = true)).performClick()
+        compose.onNodeWithText("Supporting documents").performClick()
+        compose.onNodeWithText("schedule.pdf").assertIsDisplayed()
+        compose.onNodeWithText("No supporting documents are linked to this day's events.").assertDoesNotExist()
+        compose.onNodeWithText("Back").performClick()
+        compose.onNodeWithText("View day agenda").assertIsDisplayed()
+    }
+
     @Test fun monthGridShowsEveryEventAndGrowsTheWeek() {
         val date = LocalDate.of(2026, 12, 1)
         val source = CalendarSource("calendar.sample", "Sample calendar", 0)
