@@ -1,3 +1,7 @@
+## Supporting documents
+
+Calendar events can contain HTTPS attachment links, document links in their notes and existing Home Assistant original-image references. Attachment URLs use the encrypted calendar cache. On request, Android opens document links in the selected viewer without receiving CinderDiem7 credentials. The existing Home Assistant connection loads original images on request. Offline mode blocks these actions.
+
 ## Version 0.3.62 / code178
 
 Month view uses the existing event cache and calendar visibility preferences. Showing and hiding calendars or scrolling busy days does not edit provider events or add a new transfer of calendar data.

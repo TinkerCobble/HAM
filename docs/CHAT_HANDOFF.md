@@ -1,3 +1,7 @@
+## CinderDiem7 1.0.6
+
+The Android 7.1 edition adds Supporting documents to the calendar day menu and event details. It uses the same document browsing implementation as CinderDiem 0.3.76, including linked files and existing original-image references. The package keeps the existing public signing identity and Android 7.1 minimum version. The separate tablet pilot carries the same change.
+
 ## Version 0.3.62 / code178
 
 Build 178 contains the roomy Month view. See [status](STATUS.md) for behavior and [TinkerCobble](https://tinkercobble.com/ham/) for the signed versioned download and corresponding source.
