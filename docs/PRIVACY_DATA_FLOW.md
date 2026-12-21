@@ -1,3 +1,7 @@
+## Supporting documents
+
+Supporting documents displays HTTPS attachment URLs on an event, links identified as documents in its description, and existing Home Assistant original-image references. URLs from calendar attachments use the existing encrypted event cache. Tapping a URL opens it in an Android handler without passing calendar or account credentials. The existing authenticated Home Assistant connection loads original images on request. Offline mode blocks these actions. No new Android permission, background fetch, or app-hosted file storage is needed.
+
 ## Version 0.3.62 / code178
 
 Month view uses the existing event cache and calendar visibility preferences. Showing and hiding calendars or scrolling busy days does not edit provider events or add a new transfer of calendar data.
