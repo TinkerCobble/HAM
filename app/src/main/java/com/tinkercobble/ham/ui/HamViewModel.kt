@@ -115,6 +115,26 @@ data class HaPendingSummary(val id: UUID, val calendarId: String, val title: Str
 class HamViewModel(application: Application) : AndroidViewModel(application) {
     private fun updateWidget() { runCatching { HamAgendaWidget.requestUpdate(getApplication()) } }
     private val client = HomeAssistantClient(application)
+    private val wallCalendarStore = com.tinkercobble.ham.data.WallCalendarStore(application)
+    internal val wallCalendarPreferences = androidx.compose.runtime.mutableStateOf(wallCalendarStore.load())
+    private var wallCalendarRange: DateRange? = null
+
+    internal fun saveWallCalendarPreferences(value: com.tinkercobble.ham.data.WallCalendarPreferences): Boolean {
+        if (!wallCalendarStore.save(value)) return false
+        wallCalendarPreferences.value = value
+        return true
+    }
+
+    internal fun setWallCalendarRange(range: DateRange?) {
+        if (wallCalendarRange == range) return
+        wallCalendarRange = range
+        val desired = range ?: if (activeAgenda.value == "Calendar") calendarDataRange()
+            else DateRange(selectedDate.value, selectedDate.value.plusDays(1))
+        val loaded = loadedRange.value
+        if (loaded == null || !loaded.contains(desired.start) ||
+            !loaded.contains(desired.endExclusive.minusDays(1))) refresh()
+    }
+
     private val calendarStore = CalendarPreferenceStore(application)
     private val weekStartStore = com.tinkercobble.ham.data.WeekStartPreferenceStore(application)
     private val preferenceSync = PreferenceSyncGlobalSettings(application)
@@ -1048,6 +1068,11 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
     private val refreshGeneration = RefreshGeneration()
     var calendarPreferences = androidx.compose.runtime.mutableStateOf(calendarStore.load(preferenceScope()))
     val visibleEvents get() = searchableEvents(includeHidden = false)
+    internal val wallCalendarSources get() = calendars.value.filter { source ->
+        isCalendarVisible(source) && (source.provider != CalendarProviderKind.ANDROID ||
+            androidEnabled.value && androidPermissionGranted.value)
+    }
+    internal val wallCalendarEvents get() = displayEvents(includeHidden = false)
     val availabilityEvents get() = AvailabilitySelection.events(
         PendingDavAgenda.merge(events.value, pendingDavDrafts.value), calendars.value,
         availabilityIds.value)
@@ -1086,11 +1111,14 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
     fun hasPendingDavResource(event: AgendaEvent) =
         PendingDavAgenda.hasPendingResource(event, pendingDavDrafts.value) ||
             pendingDeleteStateFor(event) != null
+    private fun displayEvents(includeHidden: Boolean): List<AgendaEvent> =
+        CalendarSelection.visibleEvents(
+            PendingDavAgenda.merge(events.value, pendingDavDrafts.value),
+            calendarPreferences.value, androidEnabled.value, androidPermissionGranted.value,
+            androidVisibleIds.value, includeHidden, davVisibleIds.value, icsVisibleIds.value)
+
     fun searchableEvents(includeHidden: Boolean): List<AgendaEvent> {
-        val baseline = CalendarSelection.visibleEvents(
-        PendingDavAgenda.merge(events.value, pendingDavDrafts.value),
-        calendarPreferences.value, androidEnabled.value, androidPermissionGranted.value,
-        androidVisibleIds.value, includeHidden, davVisibleIds.value, icsVisibleIds.value)
+        val baseline = displayEvents(includeHidden)
         if (activeSavedGroup == null) return baseline
         val allowed = activeGroupIds(calendars.value)
         return PendingDavAgenda.merge(events.value, pendingDavDrafts.value).filter { event ->
@@ -1553,7 +1581,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
         }
         refreshJob?.cancel()
         val serial = refreshGeneration.next()
-        val displayRange = if (activeAgenda.value == "Calendar") calendarDataRange()
+        val displayRange = wallCalendarRange ?: if (activeAgenda.value == "Calendar") calendarDataRange()
             else DateRange(selectedDate.value, selectedDate.value.plusDays(1))
         val context: Application = getApplication()
         val current = actualToday.value
