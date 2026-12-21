@@ -1,3 +1,10 @@
+## December 21, 2026 | Supporting documents in Calendar
+
+- **Source** Local branch codex/calendar-supporting-documents starts at the published 0.3.75 source. Candidate 0.3.76 uses build code 192.
+- **Behavior** A day menu opens supporting documents grouped by visible event. Event details show the same documents. The viewer recognizes HTTPS iCalendar attachments, document links in notes and existing Home Assistant original-image references. The full-screen original image supports pinch to zoom. Nothing downloads until the user selects it.
+- **Validation** 216 JVM tests, debug lint and both debug builds passed. The Month day-menu test passed on Android 9 and Android 16 isolated emulators. The privacy source scanner passed. No school links or personal fixtures are in the Android source.
+- **Release** Source and candidate validation are local. The published binary remains 0.3.75 build 191.
+
 ## Version 0.3.62 / code178
 
 Build 178 contains the roomy Month view. See [status](STATUS.md) for behavior and [TinkerCobble](https://tinkercobble.com/ham/) for the signed versioned download and corresponding source.

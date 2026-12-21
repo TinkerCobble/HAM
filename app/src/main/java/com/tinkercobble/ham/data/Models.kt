@@ -43,6 +43,7 @@ data class AgendaEvent(
     val provider: CalendarProviderKind = CalendarProviderKind.HOME_ASSISTANT,
     val rrule: String? = null,
     val recurrenceKnown: Boolean = false,
+    val documentUrls: List<String> = emptyList(),
 ) {
     val date: LocalDate get() = localDate(start)
     fun occursOn(day: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Boolean {
