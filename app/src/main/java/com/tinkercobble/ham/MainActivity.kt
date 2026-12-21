@@ -174,6 +174,8 @@ import com.tinkercobble.ham.ui.HamViewModel
 import com.tinkercobble.ham.ui.CalendarVisibilityPane
 import com.tinkercobble.ham.ui.MonthGridWeek
 import com.tinkercobble.ham.ui.MonthWeekdays
+import com.tinkercobble.ham.ui.WallCalendarOptions
+import com.tinkercobble.ham.ui.WallCalendarPage
 import com.tinkercobble.ham.ui.calendarColor
 import com.tinkercobble.ham.ui.HamTheme
 import com.tinkercobble.ham.ui.LocalBackupPage
@@ -255,7 +257,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val pages = listOf("Today", "Calendar", "Quick Add", "Find Time", "Tasks", "Search", "Settings", "About")
+private val pages = listOf("Today", "Calendar", "Wall Calendar", "Quick Add", "Find Time", "Tasks", "Search", "Settings", "About")
 private val dayFormat = DateTimeFormatter.ofPattern("EEE, MMM d")
 internal data class EventCopyRequest(val id: java.util.UUID, val draft: IcsImportDraft,
     val sourceId: String, val sourceName: String, val moveSource: AgendaEvent? = null)
@@ -309,7 +311,14 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
     val activity = context as ComponentActivity
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    var page by remember { mutableStateOf(if (model.hasAgendaSource) "Calendar" else "Settings") }
+    var page by remember {
+        mutableStateOf(when {
+            model.wallCalendarPreferences.value.openOnLaunch -> "Wall Calendar"
+            model.hasAgendaSource -> "Calendar"
+            else -> "Settings"
+        })
+    }
+    var wallOpenFocus by remember { mutableIntStateOf(0) }
     var dayOptions by remember { mutableStateOf<LocalDate?>(null) }
     var showDayDocuments by remember { mutableStateOf(false) }
     var exportDay by remember { mutableStateOf<LocalDate?>(null) }
@@ -333,7 +342,16 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
             if (page == "Calendar") model.resumeCalendar()
         }
     }
-    BackHandler(pageHistory.isNotEmpty()) { goBack() }
+    fun closeWallCalendar() {
+        if (pageHistory.isNotEmpty()) goBack()
+        else {
+            page = if (model.hasAgendaSource) "Calendar" else "Settings"
+            if (page == "Calendar") model.openAtToday()
+        }
+    }
+    BackHandler(pageHistory.isNotEmpty() || page == "Wall Calendar") {
+        if (page == "Wall Calendar") closeWallCalendar() else goBack()
+    }
     LaunchedEffect(model.message.value) {
         val notice = model.message.value
         if (notice == "Calendars updated" || notice == "Loaded information cleared") {
@@ -417,6 +435,7 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
     val pendingWidgetNavigation by rememberUpdatedState(widgetNavigation)
     DisposableEffect(activity) {
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START && page == "Wall Calendar") wallOpenFocus++
             if (event == Lifecycle.Event.ON_START && pendingWidgetNavigation == null &&
                 (page == "Today" || page == "Calendar")) {
                 page = "Calendar"
@@ -537,7 +556,9 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
     val panelPrefs = remember(context) { context.getSharedPreferences("side_panels", android.content.Context.MODE_PRIVATE) }
     var showNavigation by remember(panelPrefs) { mutableStateOf(panelPrefs.getBoolean("navigation_visible", true)) }
     var showCalendarList by remember(panelPrefs) { mutableStateOf(panelPrefs.getBoolean("calendar_list_visible", true)) }
-    Scaffold(topBar = {
+    if (page == "Wall Calendar") {
+        WallCalendarPage(model, wallOpenFocus, ::closeWallCalendar)
+    } else Scaffold(topBar = {
         TopAppBar(title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (wide) {
@@ -834,7 +855,8 @@ private fun NavigationChoice(label: String, selected: Boolean, onClick: () -> Un
 private fun MorePage(open: (String) -> Unit) {
     Text("More", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(12.dp))
-    listOf("Pinned Reminders" to "Reminders kept until you mark them Done", "Find Time" to "See open time with a travel buffer", "Tasks" to "Local tasks and Home Assistant items", "Search" to "Find an event",
+    listOf("Wall Calendar" to "Full-screen calendar for a shared display",
+        "Pinned Reminders" to "Reminders kept until you mark them Done", "Find Time" to "See open time with a travel buffer", "Tasks" to "Local tasks and Home Assistant items", "Search" to "Find an event",
         "Settings" to "Connection, calendars, and updates", "About" to "Version and app information")
         .forEach { (name, detail) ->
             Card(onClick = { open(name) }, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
@@ -2845,6 +2867,9 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
     var checkingUpdate by remember { mutableStateOf(false) }
     var autoInstallUpdates by remember { mutableStateOf(AutoUpdateScheduler.isEnabled(context)) }
     var privacyOpen by remember { mutableStateOf(false) }
+    var wallOptionsOpen by remember { mutableStateOf(false) }
+    if (wallOptionsOpen) WallCalendarOptions(model.wallCalendarPreferences.value,
+        model.wallCalendarSources, model::saveWallCalendarPreferences) { wallOptionsOpen = false }
     var backupOpen by remember { mutableStateOf(false) }
     var syncOpen by remember { mutableStateOf(false) }
     var manageOpen by remember { mutableStateOf(false) }
@@ -2921,6 +2946,7 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
         SettingsLink("Connections", if (model.connected.value) "Home Assistant configured · review status" else "Home Assistant not connected") { section = "Connections" }
         SettingsLink("Appearance", "${model.calendarPreferences.value.defaultView.label} · ${model.weekStart.value.label}") { section = "Appearance" }
         SettingsLink("Widgets", "Choose calendars for Upcoming and Month") { section = "Widgets" }
+        SettingsLink("Wall Calendar", "Display, calendars and colors") { wallOptionsOpen = true }
         SettingsLink("Reminders", "Notification permissions and delivery") { section = "Reminders" }
         SettingsLink("Backup & settings sync", "Backup, restore and device settings") { section = "Backup & settings sync" }
         SettingsLink("Updates", "Version ${BuildConfig.VERSION_NAME} · check for updates") { section = "Updates" }
