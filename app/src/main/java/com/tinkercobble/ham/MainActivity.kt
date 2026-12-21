@@ -7,7 +7,6 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
-import android.graphics.BitmapFactory
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -99,9 +98,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
-import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
@@ -157,6 +154,7 @@ import com.tinkercobble.ham.data.EventTemplateStore
 import com.tinkercobble.ham.data.QuickAddDraft
 import com.tinkercobble.ham.data.QuickAddDraftStore
 import com.tinkercobble.ham.data.AddressVerification
+import com.tinkercobble.ham.data.EventDocuments
 import com.tinkercobble.ham.data.EventImageAttachment
 import com.tinkercobble.ham.data.ScreenshotExtraction
 import com.tinkercobble.ham.data.LocalTask
@@ -313,6 +311,7 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
     val snackbar = remember { SnackbarHostState() }
     var page by remember { mutableStateOf(if (model.hasAgendaSource) "Calendar" else "Settings") }
     var dayOptions by remember { mutableStateOf<LocalDate?>(null) }
+    var showDayDocuments by remember { mutableStateOf(false) }
     var exportDay by remember { mutableStateOf<LocalDate?>(null) }
     var quickAddDate by remember { mutableStateOf<LocalDate?>(null) }
     var quickAddSlot by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -753,7 +752,10 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
         }
     }
     dayOptions?.let { day ->
-        CalendarDayOptions(day, canExport = IcsDayExport.events(model.visibleEvents, day).isNotEmpty(),
+        val dayEvents = CalendarDisplay.onDay(model.visibleEvents, day)
+        if (showDayDocuments) DayDocumentsDialog(dayEvents, model.offline.value,
+            onBack = { showDayDocuments = false })
+        else CalendarDayOptions(day, canExport = dayEvents.isNotEmpty(),
             onDismiss = { dayOptions = null },
             onAdd = {
                 dayOptions = null
@@ -765,6 +767,7 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                 model.enterDay(day)
                 showPage("Today")
             },
+            onDocuments = { showDayDocuments = true },
             onFindTime = {
                 dayOptions = null
                 model.enterDay(day)
@@ -1051,7 +1054,7 @@ private fun DayPicker(model: HamViewModel) {
 
 @Composable
 private fun CalendarDayOptions(day: LocalDate, canExport: Boolean, onDismiss: () -> Unit,
-    onAdd: () -> Unit, onView: () -> Unit, onFindTime: () -> Unit, onExport: () -> Unit) {
+    onAdd: () -> Unit, onView: () -> Unit, onDocuments: () -> Unit, onFindTime: () -> Unit, onExport: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss,
         title = { Text(day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy"))) },
         text = {
@@ -1062,6 +1065,9 @@ private fun CalendarDayOptions(day: LocalDate, canExport: Boolean, onDismiss: ()
                 }
                 OutlinedButton(onClick = onView, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text("View day agenda")
+                }
+                OutlinedButton(onClick = onDocuments, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("Supporting documents")
                 }
                 OutlinedButton(onClick = onFindTime, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Text("Find time")
@@ -1575,26 +1581,7 @@ internal fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: Ha
     val canEditDetails = editable && (event.provider == CalendarProviderKind.ANDROID ||
         event.provider == CalendarProviderKind.HOME_ASSISTANT && attachmentId == null ||
         event.provider == CalendarProviderKind.CALDAV)
-    var attachmentOpen by remember(event.identity, attachmentId) { mutableStateOf(false) }
-    var attachmentImage by remember(event.identity, attachmentId) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var attachmentError by remember(event.identity, attachmentId) { mutableStateOf("") }
-    LaunchedEffect(attachmentId, attachmentOpen, model.offline.value) {
-        if (attachmentId != null && attachmentOpen && !model.offline.value) {
-            attachmentError = ""
-            try {
-                val bytes = com.tinkercobble.ham.data.HomeAssistantClient(context).screenshot(attachmentId)
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                var sample = 1
-                while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
-                attachmentImage = BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
-                    BitmapFactory.Options().apply { inSampleSize = sample })
-                    ?: error("Could not display screenshot")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) { attachmentError = "Could not load the original image from Home Assistant." }
-        }
-    }
+    val documents = remember(event.description, event.documentUrls) { EventDocuments.read(event) }
     AlertDialog(onDismissRequest = close, title = {
         Text(event.summary, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }, text = {
@@ -1655,20 +1642,9 @@ internal fun EventDetails(event: AgendaEvent, source: CalendarSource?, model: Ha
                     Text("Edit location and notes")
                 }
             }
-            if (attachmentId != null) {
-                TextButton(onClick = { attachmentOpen = !attachmentOpen }) {
-                    Text(if (attachmentOpen) "Hide original image" else "View original image")
-                }
-                if (attachmentOpen) {
-                    val bitmap = attachmentImage
-                    when {
-                        bitmap != null -> Image(bitmap.asImageBitmap(), "Original event image",
-                            Modifier.fillMaxWidth().heightIn(max = 280.dp))
-                        model.offline.value -> Text("Original image unavailable while Offline is on.")
-                        attachmentError.isNotBlank() -> Text(attachmentError, color = MaterialTheme.colorScheme.error)
-                        else -> Text("Loading original image…")
-                    }
-                }
+            if (!documents.isEmpty) {
+                Text("Supporting documents", style = MaterialTheme.typography.labelMedium)
+                SupportingDocumentLinks(documents, model.offline.value)
             }
             if (editable || editableSeries) {
                 TextButton(onClick = { editSchedule = !editSchedule }) {

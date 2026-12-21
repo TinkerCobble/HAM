@@ -171,7 +171,16 @@ object IcsEventParser {
         value(event, "DESCRIPTION") ?: fallback?.let { value(it, "DESCRIPTION") } ?: "",
         value(event, "LOCATION") ?: fallback?.let { value(it, "LOCATION") } ?: "",
         value(event, "UID") ?: fallback?.let { value(it, "UID") }, recurrenceId, source.provider,
-        value(event, "RRULE") ?: fallback?.let { value(it, "RRULE") }, true)
+        value(event, "RRULE") ?: fallback?.let { value(it, "RRULE") }, true,
+        documentUrls(event, fallback))
+
+    private fun documentUrls(event: VEvent, fallback: VEvent?): List<String> {
+        fun attachments(component: VEvent) = component.getProperties<Property>().filter { it.name == "ATTACH" }
+        val attachments = attachments(event).ifEmpty { fallback?.let(::attachments).orEmpty() }
+        return attachments.asSequence().mapNotNull { property ->
+            EventDocuments.webUri(property.value)?.toString()
+        }.distinct().take(20).toList()
+    }
 
     private fun consumed(event: VEvent, start: Temporal, range: DateRange): List<Pair<Temporal, Temporal>> {
         fun <T : Temporal> expand(period: Period<T>): List<Pair<Temporal, Temporal>> =
