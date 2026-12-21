@@ -63,7 +63,10 @@ class AgendaCache(context: Context) {
                 runCatching { CalendarProviderKind.valueOf(it.optString("provider", "HOME_ASSISTANT")) }
                     .getOrDefault(CalendarProviderKind.HOME_ASSISTANT),
                 if (it.isNull("rrule")) null else it.optString("rrule").ifBlank { null },
-                it.optBoolean("recurrence_known", false)) }
+                it.optBoolean("recurrence_known", false),
+                it.optJSONArray("document_urls")?.let { urls ->
+                    (0 until urls.length()).mapNotNull { i -> EventDocuments.webUri(urls.optString(i))?.toString() }
+                }.orEmpty()) }
         } }
         CachedAgenda(calendars, events,
             data.optLong("saved_at").takeIf { it > 0 }?.let(Instant::ofEpochMilli))
@@ -86,7 +89,8 @@ class AgendaCache(context: Context) {
             .put("all_day", event.allDay).put("description", event.description).put("location", event.location)
             .put("uid", event.uid).put("recurrence_id", event.recurrenceId)
             .put("rrule", event.rrule).put("recurrence_known", event.recurrenceKnown)
-            .put("provider", event.provider.name)) }
+            .put("provider", event.provider.name)
+            .put("document_urls", JSONArray(event.documentUrls))) }
         val value = JSONObject().put("version", 1).put("server", server)
             .put("saved_at", Instant.now().toEpochMilli())
             .put("calendars", calendars).put("events", events).toString().toByteArray(Charsets.UTF_8)
