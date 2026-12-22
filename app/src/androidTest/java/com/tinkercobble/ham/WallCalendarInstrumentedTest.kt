@@ -15,6 +15,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tinkercobble.ham.data.AgendaEvent
 import com.tinkercobble.ham.data.CalendarSource
+import com.tinkercobble.ham.data.WallCalendarStartDay
+import com.tinkercobble.ham.data.WallCalendarStore
 import com.tinkercobble.ham.data.WallCalendarWeeks
 import com.tinkercobble.ham.ui.HamViewModel
 import org.junit.After
@@ -22,6 +24,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import java.time.LocalDate
+import java.time.DayOfWeek
+import java.time.format.DateTimeFormatter
 
 class WallCalendarInstrumentedTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
@@ -34,6 +38,14 @@ class WallCalendarInstrumentedTest {
     @Test fun monthLaunchesAtTodayAndScrollsToFutureWeeks() {
         val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[HamViewModel::class.java] }
         val today = LocalDate.now()
+        openWallCalendar()
+        compose.onNodeWithTag("wallMonth").assertIsDisplayed()
+        compose.onNodeWithTag("wallTodaySquare").assertIsDisplayed()
+        compose.waitUntil(10_000) { !model.loading.value }
+        verifyMonthScrolling(model, today)
+    }
+
+    private fun openWallCalendar() {
         val more = compose.onAllNodesWithText("More").fetchSemanticsNodes()
         if (more.isNotEmpty()) {
             compose.onNodeWithText("More").performClick()
@@ -46,9 +58,9 @@ class WallCalendarInstrumentedTest {
             }
             compose.onAllNodesWithText("Wall Calendar")[0].performClick()
         }
-        compose.onNodeWithTag("wallMonth").assertIsDisplayed()
-        compose.onNodeWithTag("wallTodaySquare").assertIsDisplayed()
-        compose.waitUntil(10_000) { !model.loading.value }
+    }
+
+    private fun verifyMonthScrolling(model: HamViewModel, today: LocalDate) {
         val future = today.plusWeeks(5)
         val futureRow = compose.runOnUiThread {
             WallCalendarWeeks(today, model.weekStart.value.firstDay(compose.activity.resources.configuration.locales[0]))
@@ -80,6 +92,44 @@ class WallCalendarInstrumentedTest {
         compose.onNodeWithTag("wallMonth").assertIsDisplayed()
         compose.onNodeWithTag("wallTodaySquare").assertIsDisplayed()
         assertEquals(today, LocalDate.now())
+    }
+
+    @Test fun startDayChoicesChangeTheFirstColumnAndSaveOnTheDevice() {
+        val model = compose.runOnUiThread { ViewModelProvider(compose.activity)[HamViewModel::class.java] }
+        val today = compose.runOnUiThread { model.actualToday.value }
+        val locale = compose.activity.resources.configuration.locales[0]
+        val format = DateTimeFormatter.ofPattern("EEEE, MMMM d", locale)
+        val appStart = compose.runOnUiThread { model.weekStart.value }
+
+        fun choose(day: WallCalendarStartDay) {
+            compose.onNodeWithText("Wall Calendar settings").performClick()
+            compose.onNodeWithTag("wallStartDay").performClick()
+            compose.onNodeWithTag("wallStartDayOptions").performScrollToIndex(day.ordinal)
+            compose.onNodeWithTag("wallStartDay_${day.name}").performClick()
+            compose.onNodeWithText("Done").performClick()
+        }
+
+        fun assertFirstColumn(day: LocalDate, listTag: String) {
+            val date = compose.onNodeWithContentDescription(day.format(format)).fetchSemanticsNode()
+            val list = compose.onNodeWithTag(listTag).fetchSemanticsNode()
+            assertEquals(list.boundsInRoot.left, date.boundsInRoot.left, 1f)
+        }
+
+        openWallCalendar()
+        choose(WallCalendarStartDay.SUNDAY)
+        val sunday = WallCalendarWeeks(today, DayOfWeek.SUNDAY)
+        assertFirstColumn(sunday.startOf(sunday.rowFor(today)), "wallMonth")
+        compose.onNodeWithText("Week").performClick()
+        choose(WallCalendarStartDay.WEDNESDAY)
+        val wednesday = WallCalendarWeeks(today, DayOfWeek.WEDNESDAY)
+        assertFirstColumn(wednesday.startOf(wednesday.rowFor(today)), "wallWeek")
+        choose(WallCalendarStartDay.TODAY)
+        assertFirstColumn(today, "wallWeek")
+        compose.onNodeWithText("Month").performClick()
+        assertFirstColumn(today, "wallMonth")
+        assertEquals(appStart, compose.runOnUiThread { model.weekStart.value })
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assertEquals(WallCalendarStartDay.TODAY, WallCalendarStore(context).load().startDay)
     }
 }
 
