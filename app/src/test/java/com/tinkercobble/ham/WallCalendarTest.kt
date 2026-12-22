@@ -3,6 +3,7 @@ package com.tinkercobble.ham
 import com.tinkercobble.ham.data.CalendarProviderKind
 import com.tinkercobble.ham.data.CalendarSource
 import com.tinkercobble.ham.data.WallCalendarPreferences
+import com.tinkercobble.ham.data.WallCalendarStartDay
 import com.tinkercobble.ham.data.WallCalendarWeeks
 import com.tinkercobble.ham.data.normalizeWallColor
 import com.tinkercobble.ham.data.wallCalendarKey
@@ -12,6 +13,21 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 
 class WallCalendarTest {
+    @Test fun wallWeekStartCanFollowTheAppChooseAWeekdayOrMoveWithToday() {
+        val today = LocalDate.of(2026, 12, 31)
+        val appStart = DayOfWeek.MONDAY
+        fun rowStart(choice: WallCalendarStartDay, date: LocalDate = today): LocalDate {
+            val weeks = WallCalendarWeeks(date, choice.firstDay(date, appStart))
+            return weeks.startOf(weeks.rowFor(date))
+        }
+        assertEquals(LocalDate.of(2026, 12, 28), rowStart(WallCalendarStartDay.read(null)))
+        assertEquals(LocalDate.of(2026, 12, 28), rowStart(WallCalendarStartDay.read("unknown")))
+        assertEquals(LocalDate.of(2026, 12, 27), rowStart(WallCalendarStartDay.read("SUNDAY")))
+        assertEquals(LocalDate.of(2026, 12, 30), rowStart(WallCalendarStartDay.WEDNESDAY))
+        assertEquals(today, rowStart(WallCalendarStartDay.TODAY))
+        assertEquals(today.plusDays(1), rowStart(WallCalendarStartDay.TODAY, today.plusDays(1)))
+    }
+
     @Test fun todayStartsItsWeekAndRowsCrossMonthAndYearWithoutRepeatingDays() {
         val today = LocalDate.of(2027, 12, 31)
         val weeks = WallCalendarWeeks(today, DayOfWeek.MONDAY)
