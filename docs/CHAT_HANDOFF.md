@@ -1,3 +1,9 @@
+## Wall Calendar week start — CinderDiem7 1.0.8
+
+- **Behavior** — Wall Calendar settings has a separate **Week starts on** choice. Follow app setting preserves the existing layout, named weekdays set a fixed first column, and Today starts each visible week on the current weekday. The choice applies to Wall Calendar in Month and Week views. The main calendar keeps its own setting.
+- **Storage** — The existing local Wall Calendar preferences store the selection by name. Missing or unknown selections follow the app setting. The public app and separate tablet pilot retain Android 7.1 support.
+- **Validation** — Both Wall Calendar instrumentation tests passed on an isolated Android 9 emulator. They exercise the Sunday, custom weekday and Today choices, the first column in Month and Week, and saved settings. Existing calendar events and the app-wide week preference were preserved.
+
 ## CinderDiem7 1.0.6
 
 The Android 7.1 edition adds Supporting documents to the calendar day menu and event details. It uses the same document browsing implementation as CinderDiem 0.3.76, including linked files and existing original-image references. The package keeps the existing public signing identity and Android 7.1 minimum version. The separate tablet pilot carries the same change.
