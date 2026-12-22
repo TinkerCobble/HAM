@@ -3,6 +3,7 @@
 - **Behavior** — Wall Calendar settings has a separate **Week starts on** choice. Follow app setting preserves the existing layout, named weekdays set a fixed first column, and Today starts each visible week on the current weekday. The choice applies to Wall Calendar in Month and Week views. The main calendar keeps its own setting.
 - **Storage** — The existing local Wall Calendar preferences store the selection by name. Missing or unknown selections follow the app setting. No changes to provider data, accounts, or sync are required.
 - **Validation** — Both Wall Calendar instrumentation tests passed on an isolated Android 16 emulator. They exercise the Sunday, custom weekday and Today choices, the first column in Month and Week, and saved settings. Existing calendar events and the app-wide week preference were preserved.
+- **Release** — CinderDiem 0.3.78 build 194 is available from the [publisher](https://tinkercobble.com/ham/). The live updater, signed APK and corresponding source matched the tested release. Pixel 8 and Note8 upgraded in place with their original install times. Note8 displayed the new control.
 
 ## December 21, 2026 | Supporting documents in Calendar
 
