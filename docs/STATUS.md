@@ -1,3 +1,7 @@
+## Wall Calendar week start — CinderDiem 0.3.78
+
+The separate Wall Calendar preference sets the first column in Month and Week. It can follow the app-wide week setting, use a fixed weekday, or follow Today. It is local to the device and does not change calendar data.
+
 ## Version 0.3.62 / code178
 
 Month view has a calendar picker, calendar-color highlights for all-day events, and week rows that grow to fit all visible events. A 24-event test verifies the last item remains reachable on a narrow screen.

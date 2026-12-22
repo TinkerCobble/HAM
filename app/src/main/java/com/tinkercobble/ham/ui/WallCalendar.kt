@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -38,6 +40,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -73,6 +76,7 @@ import com.tinkercobble.ham.data.CalendarDisplay
 import com.tinkercobble.ham.data.CalendarSource
 import com.tinkercobble.ham.data.EventGroups
 import com.tinkercobble.ham.data.WallCalendarPreferences
+import com.tinkercobble.ham.data.WallCalendarStartDay
 import com.tinkercobble.ham.data.WallCalendarWeeks
 import com.tinkercobble.ham.data.normalizeWallColor
 import com.tinkercobble.ham.data.wallCalendarKey
@@ -81,6 +85,8 @@ import kotlinx.coroutines.isActive
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
 
 @Composable
 internal fun WallCalendarPage(model: HamViewModel, openFocus: Int, onExit: () -> Unit) {
@@ -88,7 +94,7 @@ internal fun WallCalendarPage(model: HamViewModel, openFocus: Int, onExit: () ->
     val settings = model.wallCalendarPreferences.value
     val configuration = LocalConfiguration.current
     val locale = configuration.locales[0]
-    val firstDay = model.weekStart.value.firstDay(locale)
+    val firstDay = settings.startDay.firstDay(today, model.weekStart.value.firstDay(locale))
     val weeks = remember(today, firstDay) { WallCalendarWeeks(today, firstDay) }
     val todayRow = weeks.rowFor(today)
     val scroll = rememberLazyListState(initialFirstVisibleItemIndex = todayRow)
@@ -260,9 +266,11 @@ private fun WallEventLabel(event: AgendaEvent, color: Color, roomy: Boolean, sho
 @Composable
 internal fun WallCalendarOptions(settings: WallCalendarPreferences, sources: List<CalendarSource>,
     onSave: (WallCalendarPreferences) -> Boolean, onClose: () -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
     var editColor by remember { mutableStateOf<CalendarSource?>(null) }
+    var chooseStartDay by rememberSaveable { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    fun save(next: WallCalendarPreferences) { failed = !onSave(next) }
+    fun save(next: WallCalendarPreferences): Boolean = onSave(next).also { failed = !it }
     AlertDialog(onDismissRequest = onClose, title = { Text("Wall Calendar settings") },
         text = {
             LazyColumn(Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -272,6 +280,15 @@ internal fun WallCalendarOptions(settings: WallCalendarPreferences, sources: Lis
                     }
                     WallCheckbox("Open in Week view", settings.weekByDefault) {
                         save(settings.copy(weekByDefault = it))
+                    }
+                    Column(Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                        failed = false
+                        chooseStartDay = true
+                    }.testTag("wallStartDay").heightIn(min = 48.dp).padding(vertical = 6.dp),
+                        verticalArrangement = Arrangement.Center) {
+                        Text("Week starts on", style = MaterialTheme.typography.bodyLarge)
+                        Text(settings.startDay.label(locale), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     WallCheckbox("Show times in Month", settings.showMonthTimes) {
                         save(settings.copy(showMonthTimes = it))
@@ -309,6 +326,31 @@ internal fun WallCalendarOptions(settings: WallCalendarPreferences, sources: Lis
                 }
             }
         }, confirmButton = { TextButton(onClick = onClose) { Text("Done") } })
+    if (chooseStartDay) AlertDialog(onDismissRequest = { chooseStartDay = false },
+        title = { Text("Week starts on") },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 390.dp).selectableGroup().testTag("wallStartDayOptions")) {
+                items(WallCalendarStartDay.entries) { choice ->
+                    val selected = settings.startDay == choice
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .selectable(selected, role = Role.RadioButton) {
+                            if (save(settings.copy(startDay = choice))) chooseStartDay = false
+                        }.testTag("wallStartDay_${choice.name}"),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected, onClick = null)
+                        Column(Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp)) {
+                            Text(choice.label(locale))
+                            if (choice == WallCalendarStartDay.TODAY) Text("Today is the first column, followed by the next six days.",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                if (failed) item {
+                    Text("Could not save settings on this device.", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { chooseStartDay = false }) { Text("Cancel") } })
     editColor?.let { source ->
         val key = source.wallCalendarKey
         var colorText by remember(key) { mutableStateOf(settings.colors[key] ?: source.haColor.orEmpty()) }
@@ -351,6 +393,12 @@ internal fun WallCalendarOptions(settings: WallCalendarPreferences, sources: Lis
                 }) { Text("Use source color") }
             })
     }
+}
+
+private fun WallCalendarStartDay.label(locale: Locale): String = when (this) {
+    WallCalendarStartDay.FOLLOW_APP -> "Follow app setting"
+    WallCalendarStartDay.TODAY -> "Today"
+    else -> checkNotNull(weekday).getDisplayName(TextStyle.FULL, locale)
 }
 
 @Composable
