@@ -16,8 +16,8 @@ android {
         applicationId = if (tabletPilot.get()) "com.tinkercobble.ham" else "com.tinkercobble.cinderdiem7"
         minSdk = 25
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.0.7"
+        versionCode = 9
+        versionName = "1.0.8"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resValue("string", "app_name", productName)
         buildConfigField("String", "APP_NAME", "\"$productName\"")
@@ -47,7 +47,7 @@ androidComponents.beforeVariants(androidComponents.selector().withBuildType("rel
 }
 
 androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
-    if (tabletPilot.get()) variant.outputs.forEach { it.versionCode.set(192) }
+    if (tabletPilot.get()) variant.outputs.forEach { it.versionCode.set(193) }
 }
 
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }

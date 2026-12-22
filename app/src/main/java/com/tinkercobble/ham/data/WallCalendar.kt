@@ -14,11 +14,26 @@ internal data class WallCalendarPreferences(
     val showMonthTimes: Boolean = false,
     val stayAwake: Boolean = false,
     val dimAtNight: Boolean = false,
+    val startDay: WallCalendarStartDay = WallCalendarStartDay.FOLLOW_APP,
 ) {
     fun shows(source: CalendarSource) = selected?.contains(source.wallCalendarKey) ?: true
 
     fun color(source: CalendarSource): String? =
         colors[source.wallCalendarKey] ?: source.haColor
+}
+
+internal enum class WallCalendarStartDay(val weekday: DayOfWeek? = null) {
+    FOLLOW_APP, TODAY,
+    SUNDAY(DayOfWeek.SUNDAY), MONDAY(DayOfWeek.MONDAY), TUESDAY(DayOfWeek.TUESDAY),
+    WEDNESDAY(DayOfWeek.WEDNESDAY), THURSDAY(DayOfWeek.THURSDAY),
+    FRIDAY(DayOfWeek.FRIDAY), SATURDAY(DayOfWeek.SATURDAY);
+
+    fun firstDay(today: LocalDate, appFirstDay: DayOfWeek): DayOfWeek =
+        if (this == TODAY) today.dayOfWeek else weekday ?: appFirstDay
+
+    companion object {
+        fun read(value: String?): WallCalendarStartDay = entries.firstOrNull { it.name == value } ?: FOLLOW_APP
+    }
 }
 
 // Android calendar row IDs can be reassigned. Keep choices bound to the same account/calendar.
@@ -42,6 +57,7 @@ internal class WallCalendarStore(context: Context) {
             store.getBoolean("times", false),
             store.getBoolean("awake", false),
             store.getBoolean("dim", false),
+            WallCalendarStartDay.read(store.getString("startDay", null)),
         )
     }
 
@@ -53,6 +69,7 @@ internal class WallCalendarStore(context: Context) {
         .putBoolean("times", settings.showMonthTimes)
         .putBoolean("awake", settings.stayAwake)
         .putBoolean("dim", settings.dimAtNight)
+        .putString("startDay", settings.startDay.name)
         .commit()
 }
 
