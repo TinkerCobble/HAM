@@ -1,3 +1,7 @@
+## CinderDiem 0.3.84 / code 200
+
+One event reads screenshots on-device and opens an editable review. Tap View image to zoom. The end time is marked as suggested when only the start is printed. Notes and original image storage remain optional. See [data flow](PRIVACY_DATA_FLOW.md).
+
 ## Wall Calendar week start — CinderDiem 0.3.78
 
 The separate Wall Calendar preference sets the first column in Month and Week. It can follow the app-wide week setting, use a fixed weekday, or follow Today. It is local to the device and does not change calendar data.

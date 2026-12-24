@@ -1,3 +1,8 @@
+## December 24, 2026 | Image review in CinderDiem 0.3.84
+
+- **Change** — ScreenshotOcr supports tall layouts and narrow image seams. ScreenshotExtraction recognizes abbreviated dates and venue lines. ScreenshotPage starts reading after One event is selected and keeps manual controls available. Saving requires review and a writable calendar.
+- **Validation** — 226 JVM tests and eight Android image-import tests passed. Release lint completed with zero errors. An in-place upgrade from build 199 preserved package identity and installation time. No schema migration.
+
 ## December 24, 2026 | Schedules from CinderFile
 
 - **Behavior** â€” CinderDiem previews many titled all-day events from one reviewed paper. Choose one writable calendar, optionally skip entries, and approve the batch once. Each event keeps its own date or range and the link to the same original paper. Submitted entries are tracked independently from drafts still to review. Quick Add drafts stay separate.

@@ -736,7 +736,16 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                 "Image Action" -> Column(Modifier.verticalScroll(rememberScrollState()),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text("Import from image", style = MaterialTheme.typography.headlineSmall)
-                                    Text("Use a photo or screenshot. Review extracted details before saving.")
+                                    if (photoImportUri != null) {
+                                        Text("Read on this device. Review before saving.")
+                                        Button(onClick = { screenshotUri = photoImportUri; photoImportUri = null; showPage("Screenshot") }) {
+                                            Text("One event")
+                                        }
+                                        OutlinedButton(onClick = { showPage("Flyer Events") }) { Text("Flyer or school schedule") }
+                                        OutlinedButton(onClick = { showPage("Photo Appointments") }) { Text("Appointment list") }
+                                    } else {
+                                        Text("Choose a screenshot or take a photo of an event, schedule or appointment list.")
+                                    }
                                     OutlinedButton(onClick = { screenshotPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
                                         Text(if (photoImportUri == null) "Choose image" else "Choose a different image")
                                     }
@@ -747,11 +756,6 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                         importCameraUri = target
                                         importCamera.launch(target)
                                     }) { Text("Take photo") }
-                                    Button(onClick = { screenshotUri = photoImportUri; photoImportUri = null; showPage("Screenshot") }, enabled = photoImportUri != null) {
-                                        Text("One event")
-                                    }
-                                    OutlinedButton(onClick = { showPage("Flyer Events") }, enabled = photoImportUri != null) { Text("Flyer or school schedule") }
-                                    OutlinedButton(onClick = { showPage("Photo Appointments") }, enabled = photoImportUri != null) { Text("Appointment list") }
                                     TextButton(onClick = { photoImportUri = null; goBack() }) { Text("Cancel") }
                                 }
                                 "Tasks" -> TasksPage(model, ::openSetup)

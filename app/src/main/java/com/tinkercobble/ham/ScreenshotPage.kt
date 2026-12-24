@@ -4,6 +4,19 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.text.font.FontWeight
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -83,7 +96,7 @@ private fun ScreenshotReview(model: HamViewModel, uri: Uri?, onCancel: () -> Uni
     var originalText by remember(uri) { mutableStateOf("") }
     var descriptionOpen by remember(uri) { mutableStateOf(false) }
     var warnings by remember(uri) { mutableStateOf<List<String>>(emptyList()) }
-    var calendarId by remember(uri) { mutableStateOf<String?>(null) }
+    var calendarId by remember(uri) { mutableStateOf(model.calendarPreferences.value.defaultId) }
     var chooser by remember { mutableStateOf(false) }
     var attachmentId by remember(uri) { mutableStateOf<String?>(null) }
     var writeAttempted by remember(uri) { mutableStateOf(false) }
@@ -95,6 +108,12 @@ private fun ScreenshotReview(model: HamViewModel, uri: Uri?, onCancel: () -> Uni
         it.writeAttempted || it.attachmentId != null || it.savedDates.isNotEmpty()
     } == true
     val selectedCalendar = model.selectedWritable(calendarId)
+    var scanPending by remember(uri) { mutableStateOf(true) }
+    var more by remember(uri) { mutableStateOf(false) }
+    var showImage by remember(uri) { mutableStateOf(false) }
+    var showTitles by remember(uri) { mutableStateOf(false) }
+    var timing by remember(uri) { mutableStateOf(false) }
+    val titleChoices = remember(originalText) { ScreenshotExtraction.titleChoices(originalText) }
 
     LaunchedEffect(uri) {
         if (uri != null) {
@@ -116,7 +135,7 @@ private fun ScreenshotReview(model: HamViewModel, uri: Uri?, onCancel: () -> Uni
             image = draftStore.image(draft)
             title = draft.title; date = draft.date; start = draft.start; end = draft.end
             allDay = draft.allDay; venue = draft.venue; address = draft.address
-            locationOpen = draft.venue.isNotBlank() || draft.address.isNotBlank()
+            locationOpen = false
             description = draft.description; calendarId = draft.calendarId; attachmentId = draft.attachmentId
             originalText = draft.originalText
             writeAttempted = draft.writeAttempted
@@ -166,6 +185,7 @@ private fun ScreenshotReview(model: HamViewModel, uri: Uri?, onCancel: () -> Uni
                     return@launch
                 }
                 title = suggestion.title
+                calendarId = model.calendarPreferences.value.defaultId
                 dateChoices = suggestion.dates.sortedWith(
                     compareBy<LocalDate> { it.isBefore(LocalDate.now()) }.thenBy { it })
                 date = dateChoices.firstOrNull()?.toString().orEmpty()
@@ -175,7 +195,7 @@ private fun ScreenshotReview(model: HamViewModel, uri: Uri?, onCancel: () -> Uni
                 allDay = false
                 venue = suggestion.venue
                 address = suggestion.address
-                locationOpen = venue.isNotBlank() || address.isNotBlank()
+                locationOpen = false
                 description = ""
                 originalText = suggestion.description
                 warnings = suggestion.warnings
@@ -186,10 +206,18 @@ private fun ScreenshotReview(model: HamViewModel, uri: Uri?, onCancel: () -> Uni
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = e.message ?: "Could not read image"
+                error = "Couldn’t read this image. Try again or enter the details yourself."
             } finally {
                 working = false
             }
+        }
+    }
+
+    // Reading a selected image is local. Replacing another draft still needs a decision.
+    LaunchedEffect(image, uri) {
+        if (uri != null && image != null && !ocrDone && previousDraft == null && scanPending) {
+            scanPending = false
+            readImage(null)
         }
     }
 
@@ -288,29 +316,57 @@ private fun ScreenshotReview(model: HamViewModel, uri: Uri?, onCancel: () -> Uni
         }
     }
 
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Text("New Calendar Event", style = MaterialTheme.typography.headlineMedium)
-        image?.let { file ->
-            val preview = remember(file.path) {
-                val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-                BitmapFactory.decodeFile(file.path, opts)
-            }
-            if (preview != null) Image(preview.asImageBitmap(), "Selected image",
-                Modifier.fillMaxWidth().heightIn(max = 220.dp))
+    val currentFile = image
+    val parsedDay = remember(date) { runCatching { LocalDate.parse(date) }.getOrNull() }
+    val editable = !working && !writeAttempted
+    val startTime = EventEntryTime.parse(start)
+    val endTime = EventEntryTime.parse(end)
+    fun setStart(value: String) {
+        start = value
+        if (end.isBlank() || suggestedEnd) {
+            end = EventEntryTime.parse(value)?.let { EventEntryTime.suggestedEnd(it, defaultMinutes) }?.toString().orEmpty()
+            suggestedEnd = end.isNotBlank()
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (ocrDone) "Review event" else "Event from image",
+                Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            if (currentFile != null) TextButton(onClick = { showImage = true }) { Text("View image") }
+        }
+        if (working) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(if (ocrDone) "Working…" else "Reading on this device…")
         }
         if (!ocrDone) {
-            Text("Review the image, then read its text on this phone. The image is not sent to an AI service.")
-            Button(onClick = {
-                if (previousDraft == null) readImage(null) else confirmReplacement = true
-            }, enabled = image != null && !working && !previousNeedsReview) { Text("Read image") }
+            if (currentFile != null) {
+                val preview = remember(currentFile) {
+                    BitmapFactory.decodeFile(currentFile.path, BitmapFactory.Options().apply { inSampleSize = 4 })
+                }
+                if (preview != null) Image(preview.asImageBitmap(), "Selected image",
+                    Modifier.fillMaxWidth().heightIn(max = 220.dp).clickable { showImage = true })
+            }
             if (previousDraft != null) {
-                if (previousNeedsReview) Text("Review the previous import before starting a new event.")
+                Text(if (previousNeedsReview) "Check your previous import before starting another event."
+                    else "You have an unfinished event. Resume it or replace it with this image.")
                 TextButton(onClick = onResumeDraft, enabled = !working) { Text("Resume previous draft") }
+            }
+            if (!working && (previousDraft != null || error.isNotBlank())) {
+                Button(onClick = {
+                    if (previousDraft == null) readImage(null) else confirmReplacement = true
+                }, enabled = image != null && !previousNeedsReview) { Text("Read image") }
+                if (previousDraft == null && image != null) TextButton(onClick = { ocrDone = true; error = "" }) {
+                    Text("Enter details manually")
+                }
             }
             OutlinedButton(onClick = ::cancel, enabled = !working) { Text("Cancel") }
         } else {
-            ScreenshotExtraction.reviewWarnings(warnings, date, start, allDay).forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            OutlinedTextField(title, { title = it }, label = { Text("Event title") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(title, { title = it; error = "" }, label = { Text("Event title") },
+                modifier = Modifier.fillMaxWidth(), maxLines = 3, enabled = editable)
+            if (titleChoices.size > 1 || title.isBlank() && titleChoices.isNotEmpty()) {
+                TextButton(onClick = { showTitles = true }, enabled = editable) { Text("Choose a title") }
+            }
             if (dateChoices.size > 1) {
                 Text("Multiple dates found. Choose the intended date before saving each event.")
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -321,42 +377,62 @@ private fun ScreenshotReview(model: HamViewModel, uri: Uri?, onCancel: () -> Uni
                     }
                 }
             }
-            EventDateField(date, { date = it; dateConfirmed = true })
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("All-day")
-                Switch(checked = allDay, onCheckedChange = { allDay = it })
+            ImageEventRow("Date", parsedDay?.let {
+                it.format(DateTimeFormatter.ofPattern("EEE, MMM d, uuuu", Locale.getDefault()))
+            } ?: "Choose date", editable) {
+                val initial = parsedDay ?: LocalDate.now()
+                android.app.DatePickerDialog(context, { _, year, month, day ->
+                    date = LocalDate.of(year, month + 1, day).toString()
+                    dateConfirmed = true
+                    error = ""
+                }, initial.year, initial.monthValue - 1, initial.dayOfMonth).show()
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!allDay) {
+                    ImageEventTime("Starts", startTime, Modifier.weight(1f), editable) {
+                        setStart(it); error = ""
+                    }
+                    ImageEventTime(if (suggestedEnd) "Ends · suggested" else "Ends", endTime,
+                        Modifier.weight(1f), editable) { end = it; suggestedEnd = false; error = "" }
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("All-day", style = MaterialTheme.typography.labelMedium)
+                    Switch(checked = allDay, onCheckedChange = { allDay = it; error = "" }, enabled = editable)
+                }
             }
             if (!allDay) {
-                EventTimeField(start, { value ->
-                    start = value
-                    if (end.isBlank() || suggestedEnd) {
-                        end = EventEntryTime.parse(value)?.let { EventEntryTime.suggestedEnd(it, defaultMinutes) }?.toString().orEmpty()
-                        suggestedEnd = end.isNotBlank()
-                    }
-                }, "Starts", Modifier.fillMaxWidth())
-                EventTimeField(end, { end = it; suggestedEnd = false },
-                    if (suggestedEnd) "Ends (suggested: $defaultMinutes min)" else "Ends", Modifier.fillMaxWidth())
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    listOf(15, 30, 60, 120).forEach { minutes ->
-                        TextButton(onClick = {
-                            end = EventEntryTime.parse(start)?.let { EventEntryTime.suggestedEnd(it, minutes) }?.toString().orEmpty()
-                            suggestedEnd = end.isNotBlank()
-                        }) { Text(if (minutes == 60) "1 hour" else if (minutes == 120) "2 hours" else "$minutes min") }
-                    }
+                TextButton(onClick = { timing = !timing }) {
+                    Text(if (timing) "Hide time options" else "Time options")
                 }
-                TextButton(onClick = {
-                    defaultMinutes = listOf(15, 30, 60, 120).let { options ->
-                        options[(options.indexOf(defaultMinutes) + 1) % options.size]
+                if (timing && editable) {
+                    EventTimeField(start, ::setStart, "Starts", Modifier.fillMaxWidth())
+                    EventTimeField(end, { end = it; suggestedEnd = false }, "Ends", Modifier.fillMaxWidth())
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                        listOf(15, 30, 60, 120).forEach { minutes ->
+                            TextButton(onClick = {
+                                end = startTime?.let { EventEntryTime.suggestedEnd(it, minutes) }?.toString().orEmpty()
+                                suggestedEnd = end.isNotBlank()
+                            }, enabled = editable && startTime != null) {
+                                Text(when (minutes) { 60 -> "1 hour"; 120 -> "2 hours"; else -> "$minutes min" })
+                            }
+                        }
                     }
-                    EventEntryPreferences.setDefaultMinutes(context, defaultMinutes)
-                }) { Text("Default duration for new events: $defaultMinutes min · Change") }
+                    TextButton(onClick = {
+                        defaultMinutes = listOf(15, 30, 60, 120).let { options ->
+                            options[(options.indexOf(defaultMinutes) + 1) % options.size]
+                        }
+                        EventEntryPreferences.setDefaultMinutes(context, defaultMinutes)
+                    }) { Text("Default duration for new events: $defaultMinutes min · Change") }
+                }
             }
-            TextButton(onClick = { locationOpen = !locationOpen }) {
-                Text(if (locationOpen) "Hide location" else if (address.isBlank() && venue.isBlank()) "Add location" else "Edit location")
+            val place = ScreenshotExtraction.eventLocation(venue, address)
+            ImageEventRow("Location", place.ifBlank { "Add location" }, editable) {
+                locationOpen = !locationOpen
             }
-            if (locationOpen) {
+            if (locationOpen && editable) {
                 OutlinedTextField(venue, { venue = it }, label = { Text("Venue (optional)") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(address, { address = it }, label = { Text("Street address (optional)") },
+                OutlinedTextField(address, { address = it }, label = { Text("Address (optional)") },
                     modifier = Modifier.fillMaxWidth())
                 AddressCheck(address, model.offline.value, onMatch = { address = it })
                 if (address.isNotBlank()) TextButton(onClick = {
@@ -365,46 +441,67 @@ private fun ScreenshotReview(model: HamViewModel, uri: Uri?, onCancel: () -> Uni
                         .onFailure { error = "No map app is available." }
                 }) { Text("Maps") }
             }
-            TextButton(onClick = { descriptionOpen = !descriptionOpen }) {
-                Text(if (descriptionOpen) "Hide notes" else "Add or edit notes")
+            ImageEventRow("Calendar", selectedCalendar?.name ?: "Choose calendar", editable) {
+                chooser = true
             }
-            if (descriptionOpen) {
-                OutlinedTextField(description, { description = it },
-                    label = { Text("Event notes (optional)") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
-                if (originalText.isNotBlank()) {
-                    Text("Text read from the image", style = MaterialTheme.typography.labelMedium)
-                    Text(originalText, style = MaterialTheme.typography.bodySmall)
-                    if (description.isBlank()) TextButton(onClick = { description = originalText }) {
-                        Text("Use extracted text as notes")
-                    }
+            ScreenshotExtraction.reviewWarnings(warnings, date, start, allDay).forEach {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (keepImage) Text("The original image will be saved to Home Assistant.",
+                style = MaterialTheme.typography.bodySmall)
+            if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+            if (writeAttempted) {
+                Text("Save needs review. Your draft is retained; ${BuildConfig.APP_NAME} will not automatically submit it again.")
+                TextButton(onClick = { reviewRetry = true }, enabled = !working) { Text("I checked the save result") }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = ::cancel, enabled = !working) { Text("Cancel") }
+                Button(onClick = { save() }, modifier = Modifier.weight(1f), enabled = editable &&
+                    selectedCalendar != null) { Text("Save Event") }
+            }
+            if (keepImage || selectedCalendar?.provider == CalendarProviderKind.HOME_ASSISTANT || writeAttempted) {
+                TextButton(onClick = { persist(); onSettings() }, enabled = !working) {
+                    Text(if (writeAttempted) "Review pending changes in Settings" else "Home Assistant settings")
                 }
             }
-            Row {
-                Switch(checked = keepImage, onCheckedChange = { keepImage = it }, enabled = !working && !writeAttempted && attachmentId == null)
-                Text("Keep original image in Home Assistant (optional)")
+            TextButton(onClick = { more = !more }) {
+                Text(if (more) "Hide options" else "More options · Notes and image")
             }
-            Text(if (keepImage) "The image will be stored on your configured Home Assistant server."
-                else "Save the event without attaching the image. Image storage is not required for this calendar.")
-            Text("Destination calendar: ${selectedCalendar?.name ?: "Choose calendar"}")
-            OutlinedButton(onClick = { chooser = true }) { Text("Change Calendar") }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { save() }, enabled = !working && !writeAttempted && selectedCalendar != null) { Text("Save Event") }
-                OutlinedButton(onClick = ::cancel, enabled = !working) { Text("Cancel") }
+            if (more && editable) {
+                TextButton(onClick = { descriptionOpen = !descriptionOpen }) {
+                    Text(if (descriptionOpen) "Hide notes" else "Add or edit notes")
+                }
+                if (descriptionOpen) {
+                    OutlinedTextField(description, { description = it },
+                        label = { Text("Event notes (optional)") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                    if (originalText.isNotBlank()) {
+                        Text("Text read from the image", style = MaterialTheme.typography.labelMedium)
+                        Text(originalText, style = MaterialTheme.typography.bodySmall)
+                        if (description.isBlank()) TextButton(onClick = { description = originalText }) {
+                            Text("Use extracted text as notes")
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = keepImage, onCheckedChange = { keepImage = it },
+                        enabled = editable && attachmentId == null)
+                    Text("Keep original image in Home Assistant", Modifier.weight(1f))
+                }
+                if (!keepImage) Text("The original stays on this phone while you review.",
+                    style = MaterialTheme.typography.bodySmall)
             }
-            Text("Edit Details above before saving.", style = MaterialTheme.typography.bodySmall)
         }
-        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
-        if (writeAttempted) {
-            Text("Save needs review. Your draft is retained; ${BuildConfig.APP_NAME} will not automatically submit it again.")
-            TextButton(onClick = { reviewRetry = true }, enabled = !working) { Text("I checked the save result") }
-        }
-        if (keepImage || selectedCalendar?.provider == CalendarProviderKind.HOME_ASSISTANT || writeAttempted) {
-            TextButton(onClick = { persist(); onSettings() }, enabled = !working) {
-                Text(if (writeAttempted) "Review pending changes in Settings" else "Home Assistant settings")
-            }
-        }
-        if (working) Text("Working…")
+        if (!ocrDone && error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
     }
+    if (showImage && currentFile != null) ReviewImage(currentFile) { showImage = false }
+    if (showTitles) AlertDialog(onDismissRequest = { showTitles = false }, title = { Text("Choose a title") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+            titleChoices.forEach { line ->
+                TextButton(onClick = { title = line; showTitles = false; error = "" }, modifier = Modifier.fillMaxWidth()) {
+                    Text(line, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        } }, confirmButton = { TextButton(onClick = { showTitles = false }) { Text("Close") } })
     if (confirmReplacement) AlertDialog(onDismissRequest = { confirmReplacement = false },
         title = { Text("Replace the previous draft?") },
         text = { Text("${BuildConfig.APP_NAME} will replace the unfinished draft after it reads your new image.") },
@@ -424,4 +521,58 @@ private fun ScreenshotReview(model: HamViewModel, uri: Uri?, onCancel: () -> Uni
             error = "Review the details, then tap Save Event to retry."
         }) { Text("No event or pending request — allow retry") } },
         dismissButton = { TextButton(onClick = { reviewRetry = false }) { Text("Keep draft without retrying") } })
+}
+
+@Composable
+private fun ImageEventRow(label: String, value: String, enabled: Boolean, action: () -> Unit) {
+    OutlinedCard(onClick = action, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text(value, style = MaterialTheme.typography.bodyLarge)
+            }
+            Text("›", style = MaterialTheme.typography.titleLarge)
+        }
+    }
+}
+
+@Composable
+private fun ImageEventTime(label: String, time: LocalTime?, modifier: Modifier, enabled: Boolean,
+    onChange: (String) -> Unit) {
+    val context = LocalContext.current
+    OutlinedCard(onClick = {
+        val initial = time ?: LocalTime.of(9, 0)
+        android.app.TimePickerDialog(context, { _, h, m -> onChange(LocalTime.of(h, m).toString()) },
+            initial.hour, initial.minute, android.text.format.DateFormat.is24HourFormat(context)).show()
+    }, enabled = enabled, modifier = modifier) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Text(time?.let { EventEntryTime.display(it) } ?: "Set time", style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+private fun ReviewImage(file: File, close: () -> Unit) {
+    val bitmap = androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, file) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.path, bounds)
+            if (bounds.outWidth < 1 || bounds.outHeight < 1) null else {
+                val scale = ScreenshotOcr.sampleSize(bounds.outWidth, bounds.outHeight, 6_000_000, 4800)
+                BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = scale })
+            }
+        }
+    }
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column {
+                TextButton(onClick = close) { Text("Close image") }
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    bitmap.value?.let { ZoomableDocumentImage(it) } ?: Text("Loading image…")
+                }
+            }
+        }
+    }
 }

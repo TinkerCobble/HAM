@@ -162,7 +162,7 @@ private fun OriginalImageDialog(id: String, close: () -> Unit) {
 }
 
 @Composable
-private fun ZoomableDocumentImage(bitmap: Bitmap) {
+internal fun ZoomableDocumentImage(bitmap: Bitmap) {
     var scale by remember { mutableStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     val state = rememberTransformableState { _, zoom, pan, _ ->

@@ -78,4 +78,45 @@ class ScreenshotExtractionTest {
         assertTrue(ScreenshotExtraction.reviewWarnings(warnings, "2026-12-01", "3:27 PM", false).isEmpty())
         assertTrue(ScreenshotExtraction.reviewWarnings(warnings, "2026-12-01", "", true).isEmpty())
     }
+
+    @Test fun tallTicketPrioritizesTheEventOverTheHeaderAndSeats() {
+        val suggestion = ScreenshotExtraction.parse("""
+            Box Office
+            You accepted 2 tickets. Show More
+            — Harbor Owls vs. North City Foxes
+            Fri • Feb. 12, 2027 • 07:00 PM
+            © Lakeville, PA — Riverside Center
+            Get Your Tickets Ready
+            Sec B, Seat 2
+        """.trimIndent())
+        assertEquals("Harbor Owls vs. North City Foxes", suggestion.title)
+        assertEquals(listOf(LocalDate.of(2027, 2, 12)), suggestion.dates)
+        assertEquals(LocalTime.of(19, 0), suggestion.start)
+        assertNull(suggestion.end)
+        assertEquals("Riverside Center", suggestion.venue)
+        assertEquals("Lakeville, PA", suggestion.address)
+        assertTrue(suggestion.warnings.isEmpty())
+    }
+
+    @Test fun abbreviatedDatesAcceptPrintedVariantsAndRejectImpossibleDates() {
+        val result = ScreenshotExtraction.parse("Community day\nSept 3rd, 2028\nFeb. 30, 2029\n7 : O5 p. m.")
+        assertEquals(listOf(LocalDate.of(2028, 9, 3)), result.dates)
+        assertEquals(LocalTime.of(19, 5), result.start)
+        assertEquals(listOf("Honors night", "Community Theatre"), ScreenshotExtraction.titleChoices(
+            "Community Theatre\nHonors night\nApr 3, 2027\n8 PM\nView Seat Map"))
+        assertTrue(ScreenshotExtraction.parse("Workshop\nApr 18").dates.isEmpty())
+    }
+
+    @Test fun dividerRemovalPreservesTextStrokesAndDarkArtwork() {
+        val data = ByteArray(100 * 20) { 255.toByte() }
+        for (y in 0..5) for (x in 0..99) data[y * 100 + x] = 0
+        for (y in 9..10) for (x in 0..99) data[y * 100 + x] = 0
+        for (y in 7..13) data[y * 100 + 25] = 0
+        com.tinkercobble.ham.data.ScreenshotOcr.repairRules(data, 100, 20)
+        assertEquals(255, data[909].toInt() and 255)
+        assertEquals(0, data[925].toInt())
+        assertEquals(0, data[405].toInt())
+        assertEquals(1, com.tinkercobble.ham.data.ScreenshotOcr.sampleSize(1040, 2900, 7_000_000, 5400))
+        assertEquals(8, com.tinkercobble.ham.data.ScreenshotOcr.sampleSize(12000, 12000, 7_000_000, 5400))
+    }
 }
