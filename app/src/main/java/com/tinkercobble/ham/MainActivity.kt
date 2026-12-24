@@ -203,6 +203,7 @@ import java.util.UUID
 class MainActivity : ComponentActivity() {
     private var sharedScreenshot by mutableStateOf<Uri?>(null)
     private var paperDraft by mutableStateOf<EventCopyRequest?>(null)
+    private var paperSchedule by mutableStateOf<List<IcsImportDraft>?>(null)
     private var openPinnedId by mutableStateOf<String?>(null)
     private var widgetNavigation by mutableStateOf<CalendarWidgetNavigation?>(null)
     private fun acceptReminder(incoming: Intent?) {
@@ -210,6 +211,7 @@ class MainActivity : ComponentActivity() {
             openPinnedId = incoming.getStringExtra(LocalReminderAlarms.EXTRA_ID)
     }
     private fun acceptShare(incoming: Intent?) {
+        incoming?.let(CinderFileReference::schedule)?.let { paperSchedule = it }
         incoming?.let(CinderFileReference::draft)?.let { draft ->
             paperDraft = EventCopyRequest(UUID.randomUUID(), draft, null, "CinderFile")
         }
@@ -239,7 +241,7 @@ class MainActivity : ComponentActivity() {
             }
             HamTheme { HamApp(model, sharedScreenshot, { sharedScreenshot = null },
                 openPinnedId, { openPinnedId = null }, widgetNavigation, { widgetNavigation = null },
-                paperDraft, { paperDraft = null }) }
+                paperDraft, { paperDraft = null }, paperSchedule, { paperSchedule = null }) }
         }
     }
     override fun onStart() {
@@ -313,7 +315,8 @@ private fun TodayCalendarButton(date: LocalDate, onClick: () -> Unit) {
 private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
     clearShare: () -> Unit, openPinnedId: String?, clearPinned: () -> Unit,
     widgetNavigation: CalendarWidgetNavigation?, clearWidgetNavigation: () -> Unit,
-    paperDraft: EventCopyRequest?, clearPaperDraft: () -> Unit) {
+    paperDraft: EventCopyRequest?, clearPaperDraft: () -> Unit,
+    incomingSchedule: List<IcsImportDraft>?, clearSchedule: () -> Unit) {
     val context = LocalContext.current
     val activity = context as ComponentActivity
     val scope = rememberCoroutineScope()
@@ -331,19 +334,26 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
     var exportDay by remember { mutableStateOf<LocalDate?>(null) }
     var quickAddDate by remember { mutableStateOf<LocalDate?>(null) }
     var quickAddSlot by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var quickAddPaper by remember { mutableStateOf<EventCopyRequest?>(null) }
+    var scheduleDrafts by remember { mutableStateOf<List<IcsImportDraft>>(emptyList()) }
+    var scheduleSaving by remember { mutableStateOf(false) }
     val pageHistory = remember { mutableStateListOf<String>() }
     fun showPage(destination: String) {
+        if (scheduleSaving) return
         if (destination != page) {
+            if (destination == "Quick Add") quickAddPaper = null
             if (pageHistory.size >= 32) pageHistory.removeAt(0)
             pageHistory.add(page)
             page = destination
         }
     }
     fun goBack() {
+        if (scheduleSaving) return
         if (pageHistory.isNotEmpty()) {
             if (page == "Quick Add") {
                 quickAddDate = null
                 quickAddSlot = null
+                quickAddPaper = null
             }
             page = pageHistory.removeAt(pageHistory.lastIndex)
             if (page == "Calendar") model.resumeCalendar()
@@ -369,9 +379,19 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
     var eventCopy by remember { mutableStateOf<EventCopyRequest?>(null) }
     LaunchedEffect(paperDraft?.id) {
         if (paperDraft != null) {
-            eventCopy = paperDraft
+            eventCopy = null
+            quickAddDate = null
+            quickAddSlot = null
             showPage("Quick Add")
+            quickAddPaper = paperDraft
             clearPaperDraft()
+        }
+    }
+    LaunchedEffect(incomingSchedule) {
+        if (incomingSchedule != null && !scheduleSaving) {
+            scheduleDrafts = incomingSchedule
+            showPage("Paper Schedule")
+            clearSchedule()
         }
     }
     var screenshotUri by remember { mutableStateOf<Uri?>(null) }
@@ -652,17 +672,21 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                     },
                                     focusEvent = focusExistingEvent,
                                     onFocusConsumed = { focusExistingEvent = null })
-                                "Quick Add" -> QuickAddPage(model, quickAddDate, quickAddSlot, {
+                                "Paper Schedule" -> PaperSchedulePage(model, scheduleDrafts, { scheduleDrafts = it },
+                                    { scheduleSaving = it })
+                                "Quick Add" -> androidx.compose.runtime.key(quickAddPaper?.id) {
+                                    QuickAddPage(model, quickAddDate, quickAddSlot, {
                                     quickAddDate = null
                                     quickAddSlot = null
                                 },
-                                    eventCopy, { eventCopy = null }, onScreenshot = {
+                                    eventCopy, { eventCopy = null }, quickAddPaper?.draft, onScreenshot = {
                                     photoImportUri = null; showPage("Image Action")
                                     }, onResume = { screenshotUri = null; showPage("Screenshot") },
 
                                     onAddCalendar = ::openSetup, onSaved = { date, detail, notice ->
                                         if (model.message.value == detail) model.message.value = ""
                                         if (page == "Quick Add") {
+                                            quickAddPaper = null
                                             model.selectedDate.value = date
                                             model.calendarAnchor.value = date
                                             model.selectMonthDay(date)
@@ -674,14 +698,14 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                         scope.launch { snackbar.showSnackbar(notice) }
                                     }, onOpenExisting = { event ->
                                         model.calendars.value.firstOrNull { it.id == event.calendarId }?.let { source ->
-                                            if (!model.isCalendarVisible(source)) model.setCalendarVisible(source, true)
-                                        }
+                                                        }
                                         model.selectedDate.value = event.date
                                         model.calendarAnchor.value = event.date
                                         model.selectMonthDay(event.date)
                                         focusExistingEvent = event
                                         navigate("Calendar")
                                     })
+                                }
                                 "Find Time" -> FindTimePage(model) { start, end ->
                                     quickAddDate = model.selectedDate.value
                                     quickAddSlot = start to end
@@ -944,7 +968,7 @@ private fun FindTimePage(model: HamViewModel, onChoose: (String, String) -> Unit
         Text("Choose which connected calendars count as busy. These choices are separate from what ${BuildConfig.APP_NAME} shows in your agenda. All-day events block the day. Refresh before booking.",
             style = MaterialTheme.typography.bodySmall)
         OutlinedButton(onClick = { calendarPickerOpen = true }) {
-            Text("Calendars considered: ${model.availabilityIds.value.size}")
+            Text("Calendars considered: ${model.consideredCalendarIds.size}")
         }
         RefreshStatus(model)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -961,8 +985,8 @@ private fun FindTimePage(model: HamViewModel, onChoose: (String, String) -> Unit
             Text("Refresh calendars")
         }
         val day = model.selectedDate.value
-        if (model.availabilityIds.value.isEmpty() || model.availabilityStorageError.value ||
-            model.availabilityIds.value.any { id -> model.calendars.value.none { it.id == id } } ||
+        if (model.consideredCalendarIds.isEmpty() || model.availabilityStorageError.value ||
+            model.consideredCalendarIds.any { id -> model.availableCalendarSources.none { it.id == id } } ||
             model.loading.value || model.loadedRange.value?.contains(day) != true ||
             model.failedCalendars.value.isNotEmpty() || model.haPending.value.isNotEmpty() ||
             model.davPending.value.isNotEmpty()) {
@@ -1018,7 +1042,7 @@ private fun FindTimePage(model: HamViewModel, onChoose: (String, String) -> Unit
                 style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(calendarQuery, { calendarQuery = it },
                 label = { Text("Search calendars") }, singleLine = true)
-            CalendarSelection.search(model.calendars.value, calendarQuery).forEach { source ->
+            CalendarSelection.search(model.availableCalendarSources, calendarQuery).forEach { source ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = source.id in model.availabilityIds.value,
                         onCheckedChange = { model.setAvailabilityIncluded(source, it) })
@@ -2068,6 +2092,7 @@ private fun AndroidReminderDialog(source: CalendarSource, event: AgendaEvent, cl
 @Composable
 private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggestedSlot: Pair<String, String>?,
     onSuggestionApplied: () -> Unit, copyRequest: EventCopyRequest?, onCopyConsumed: () -> Unit,
+    paperDraft: IcsImportDraft?,
     onScreenshot: () -> Unit, onResume: () -> Unit,
     onAddCalendar: () -> Unit, onSaved: (LocalDate, String, String) -> Unit,
     onOpenExisting: (AgendaEvent) -> Unit) {
@@ -2083,6 +2108,7 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
     }
     val scope = rememberCoroutineScope()
     val formScroll = rememberScrollState()
+    var chooser by remember { mutableStateOf(false) }
     var toolsOpen by rememberSaveable { mutableStateOf(false) }
     var locationOpen by rememberSaveable { mutableStateOf(false) }
     var descriptionOpen by rememberSaveable { mutableStateOf(false) }
@@ -2130,7 +2156,8 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
     if (com.tinkercobble.ham.data.ScreenshotDraftStore(LocalContext.current).load() != null)
         TextButton(onClick = onResume) { Text("Resume image draft") }
     }
-    Text("Create an event on a calendar you choose.", Modifier.padding(vertical = 8.dp))
+    Text(if (paperDraft == null) "Create an event on a calendar you choose."
+        else "Review the details from CinderFile before saving.", Modifier.padding(vertical = 8.dp))
     EventDateField(model.selectedDate.value.toString()) { chosen ->
         runCatching { LocalDate.parse(chosen) }.getOrNull()?.let { model.selectedDate.value = it }
     }
@@ -2151,13 +2178,23 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
     }
     val choice = model.selectedWritable(selectedId).takeIf { it?.id != copyOrigin?.first &&
         (moveSource == null || it?.provider == CalendarProviderKind.ANDROID) }
-    var title by rememberSaveable { mutableStateOf("") }
-    var description by rememberSaveable { mutableStateOf("") }
-    var venue by rememberSaveable { mutableStateOf("") }
+    if (paperDraft != null) {
+        CinderFileReference.read(paperDraft.description)?.let { paper ->
+            SupportingDocumentLinks(EventDocuments(emptyList(), null, paper), model.offline.value)
+        }
+        OutlinedButton(onClick = { chooser = true }) {
+            Text(choice?.let { "Calendar: ${it.name}" } ?: "Choose destination calendar")
+        }
+    }
+    var title by rememberSaveable { mutableStateOf(paperDraft?.title.orEmpty()) }
+    var description by rememberSaveable { mutableStateOf(paperDraft?.description.orEmpty()) }
+    var venue by rememberSaveable { mutableStateOf(paperDraft?.location.orEmpty()) }
     var address by rememberSaveable { mutableStateOf("") }
     val location = ScreenshotExtraction.eventLocation(venue, address)
     var allDay by rememberSaveable { mutableStateOf(true) }
-    var lastAllDayDateText by rememberSaveable { mutableStateOf("") }
+    var lastAllDayDateText by rememberSaveable { mutableStateOf(paperDraft?.let {
+        it.endExclusive.minusDays(1).takeIf { lastDay -> lastDay != it.date }?.toString()
+    }.orEmpty()) }
     var repeatFrequency by rememberSaveable { mutableStateOf<RepeatFrequency?>(null) }
     var repeatCount by rememberSaveable { mutableStateOf("4") }
     var startTime by rememberSaveable { mutableStateOf("09:00") }
@@ -2165,8 +2202,11 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
     var suggestedEnd by rememberSaveable { mutableStateOf(true) }
     var defaultMinutes by remember { mutableStateOf(EventEntryPreferences.defaultMinutes(context)) }
     var draftReady by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(paperDraft) {
+        if (paperDraft != null) model.selectedDate.value = paperDraft.date
+    }
     LaunchedEffect(quickDraftStore) {
-        if (draftReady) return@LaunchedEffect
+        if (draftReady || paperDraft != null) return@LaunchedEffect
         val draft = withContext(Dispatchers.IO) { quickDraftStore.load() }
         if (draft != null) {
             title = draft.title; description = draft.description
@@ -2213,7 +2253,6 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
         }
         onSuggestionApplied()
     }
-    var chooser by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var checkingExisting by remember { mutableStateOf(false) }
@@ -2538,7 +2577,9 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
             Text("Source: ${choice.displaySource}", style = MaterialTheme.typography.bodySmall)
             Text(choice.id, style = MaterialTheme.typography.bodySmall)
         }
-        OutlinedButton(onClick = { chooser = true }) { Text(if (choice == null) "Choose calendar" else "Change calendar") }
+        if (paperDraft == null) {
+            OutlinedButton(onClick = { chooser = true }) { Text(if (choice == null) "Choose calendar" else "Change calendar") }
+        }
         if (choice?.provider == CalendarProviderKind.ANDROID && !allDay && title.isNotBlank() && timedValid) {
             OutlinedButton(onClick = {
                 val id = choice.id
@@ -2599,7 +2640,7 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
                         saving = false
                         if (accepted) {
                             existingEvent = null
-                            val draftCleared = runCatching { quickDraftStore.clear() }.isSuccess
+                            val draftCleared = paperDraft != null || runCatching { quickDraftStore.clear() }.isSuccess
                             title = ""; description = ""; venue = ""; address = ""
                             lastAllDayDateText = ""
                             val notice = if (confirmed) "Event created." else detail.ifBlank {
@@ -2646,6 +2687,7 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
         }
     }
     if (chooser) CalendarPicker(model, onDismiss = { chooser = false }, excludeId = copyOrigin?.first,
+        allowHidden = paperDraft != null,
         allowedProvider = if (moveSource != null) CalendarProviderKind.ANDROID else null) {
         selectedId = it
         confirm = false
@@ -2657,13 +2699,15 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
 @Composable
 internal fun CalendarPicker(model: HamViewModel, onDismiss: () -> Unit,
     excludeId: String? = null, allowedProvider: CalendarProviderKind? = null,
+    allowHidden: Boolean = false,
     onSelect: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
     var showHidden by remember { mutableStateOf(false) }
     val prefs = model.calendarPreferences.value
-    val writable = CalendarSelection.writable(model.calendars.value)
-        .filter { it.id != excludeId && (allowedProvider == null || it.provider == allowedProvider) &&
-            (showHidden || model.isCalendarVisible(it)) }
+    val sources = if (showHidden) model.calendars.value.filterNot { it.id in prefs.removed }
+        else model.shownCalendarSources
+    val writable = CalendarSelection.writable(sources)
+        .filter { it.id != excludeId && (allowedProvider == null || it.provider == allowedProvider) }
     val groups = CalendarSelection.groups(CalendarSelection.search(writable, query), prefs)
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     AlertDialog(onDismissRequest = onDismiss, title = {
@@ -2674,15 +2718,15 @@ internal fun CalendarPicker(model: HamViewModel, onDismiss: () -> Unit,
     },
         text = { Column {
             OutlinedTextField(query, { query = it }, label = { Text("Search calendars") }, modifier = Modifier.fillMaxWidth())
-            TextButton(onClick = { showHidden = !showHidden }) { Text(if (showHidden) "Hide hidden calendars" else "Show hidden calendars") }
-            if (showHidden) Text("Choosing a hidden calendar makes it visible in ${BuildConfig.APP_NAME}.",
-                style = MaterialTheme.typography.bodySmall)
+            if (allowHidden) TextButton(onClick = { showHidden = !showHidden }) {
+                Text(if (showHidden) "Hide hidden calendars" else "Include hidden writable calendars")
+            }
             LazyColumn(Modifier.height(if (keyboardVisible) 160.dp else 360.dp)) {
                 groups.forEach { (heading, entries) ->
                     item { Text(heading, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp)) }
                     items(entries, key = { it.id }) { source ->
                         Column(Modifier.fillMaxWidth().clickable {
-                            if (!model.isCalendarVisible(source)) model.setCalendarVisible(source, true)
+                            if (!model.isCalendarDisplayed(source)) model.setCalendarShown(source, true)
                             onSelect(source.id)
                         }.padding(vertical = 8.dp)) {
                             Text(source.name, fontWeight = FontWeight.SemiBold)
@@ -2819,17 +2863,12 @@ private fun TasksPage(model: HamViewModel, openSetup: () -> Unit) {
 private fun SearchPage(model: HamViewModel, openCalendars: (String?) -> Unit,
     onCopy: (EventCopyRequest) -> Unit) {
     var query by remember { mutableStateOf("") }
-    var includeHidden by remember { mutableStateOf(false) }
     Text("Search calendars", style = MaterialTheme.typography.headlineMedium)
     OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Find events") }, modifier = Modifier.fillMaxWidth())
     Text("Search loaded events.", style = MaterialTheme.typography.bodySmall)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = includeHidden, onCheckedChange = { includeHidden = it })
-        Text("Include hidden calendars")
-    }
     if (query.isBlank()) Text("Type a name or place to search.", Modifier.padding(top = 16.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant)
-    EventList(model.searchableEvents(includeHidden).filter {
+    EventList(model.visibleEvents.filter {
         query.isNotBlank() && (it.summary.contains(query, true) || it.description.contains(query, true) || it.location.contains(query, true)) },
         model, openCalendars, onCopy)
 }
@@ -2862,7 +2901,7 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
     var privacyOpen by remember { mutableStateOf(false) }
     var wallOptionsOpen by remember { mutableStateOf(false) }
     if (wallOptionsOpen) WallCalendarOptions(model.wallCalendarPreferences.value,
-        model.wallCalendarSources, model::saveWallCalendarPreferences) { wallOptionsOpen = false }
+        model.shownCalendarSources, model::saveWallCalendarPreferences) { wallOptionsOpen = false }
     var backupOpen by remember { mutableStateOf(false) }
     var syncOpen by remember { mutableStateOf(false) }
     var manageOpen by remember { mutableStateOf(false) }
@@ -2935,7 +2974,7 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
     }) { Text("‹ Back") }
     Text(section, style = MaterialTheme.typography.headlineMedium)
     if (section == "Settings") {
-        SettingsLink("Calendars", "${model.calendars.value.size} available · ${model.calendars.value.count { model.isCalendarVisible(it) }} shown") { manageOpen = true }
+        SettingsLink("Calendars", "${model.shownCalendarSources.size} shown") { manageOpen = true }
         SettingsLink("Connections", if (model.connected.value) "Home Assistant configured · review status" else "Home Assistant not connected") { section = "Connections" }
         SettingsLink("Appearance", "${model.calendarPreferences.value.defaultView.label} · ${model.weekStart.value.label}") { section = "Appearance" }
         SettingsLink("Widgets", "Choose calendars for Upcoming and Month") { section = "Widgets" }
@@ -2948,7 +2987,7 @@ internal fun SettingsPage(model: HamViewModel, onConnected: () -> Unit,
     }
     if (section == "Find a calendar") {
         Text("Calendars can be hidden, outside your selected group, or supplied by a disconnected account.")
-        SettingsLink("Review calendar visibility", "Search all discovered calendars, including hidden ones") { manageOpen = true }
+        SettingsLink("Review calendar visibility", "Open the Hidden tab to restore a calendar") { manageOpen = true }
         SettingsLink("Home Assistant", if (model.connected.value) "Review connection and refresh" else "Not connected · connect to find its calendars") { section = "Home Assistant" }
         SettingsLink("Android & Google calendars", if (model.androidEnabled.value && model.androidPermissionGranted.value) "Enabled · review phone calendars" else "Allow access to calendars on this phone") { section = "Android calendars" }
         SettingsLink("Add another calendar", "iCloud, calendar subscription or other source") { setupOpen = true }
@@ -3502,8 +3541,9 @@ private fun ManageCalendarsPage(model: HamViewModel, onBack: () -> Unit,
     onFindCalendar: () -> Unit = onAddCalendar) {
     var query by remember(focusId) { mutableStateOf(focusId.orEmpty()) }
     var providerFilter by remember { mutableStateOf<com.tinkercobble.ham.data.CalendarProviderKind?>(null) }
-    var visibilityFilter by remember { mutableStateOf("All") }
+    var visibilityFilter by remember { mutableStateOf("Shown") }
     var colorTarget by remember { mutableStateOf<CalendarSource?>(null) }
+    var removeTarget by remember { mutableStateOf<CalendarSource?>(null) }
     var advancedOpen by remember { mutableStateOf(false) }
     var groupsOpen by remember { mutableStateOf(false) }
     var filtersOpen by remember { mutableStateOf(false) }
@@ -3576,7 +3616,7 @@ private fun ManageCalendarsPage(model: HamViewModel, onBack: () -> Unit,
         }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf("All", "Favorites", "Shown", "Hidden").forEach { filter ->
+            listOf("Shown", "Favorites", "Hidden", "Removed").forEach { filter ->
                 TextButton(onClick = { visibilityFilter = filter }) {
                     Text(if (visibilityFilter == filter) "✓ $filter" else filter)
                 }
@@ -3587,7 +3627,7 @@ private fun ManageCalendarsPage(model: HamViewModel, onBack: () -> Unit,
         if (prefs.defaultId != null) {
             val chosen = model.calendars.value.singleOrNull { it.id == prefs.defaultId }
             Text("Quick Add default: ${chosen?.name ?: "Unavailable on this device"}" +
-                if (chosen == null || !chosen.canCreate || !model.isCalendarVisible(chosen))
+                if (chosen == null || !chosen.canCreate || !model.isCalendarDisplayed(chosen))
                     " · Choose a visible writable calendar before saving" else "",
                 style = MaterialTheme.typography.bodySmall)
         }
@@ -3601,87 +3641,109 @@ private fun ManageCalendarsPage(model: HamViewModel, onBack: () -> Unit,
         }) { Text("Clear Quick Add default") }
         }
         } }
-        val matches = CalendarSelection.search(model.calendars.value, query)
+        val sources = if (visibilityFilter == "Removed")
+            model.calendars.value.filter { it.id in prefs.removed }
+        else model.availableCalendarSources
+        val matches = CalendarSelection.search(sources, query)
             .filter { providerFilter == null || it.provider == providerFilter }
             .filter { source -> when (visibilityFilter) {
-                "Favorites" -> source.id in prefs.favorites
-                "Shown" -> model.isCalendarVisible(source)
-                "Hidden" -> !model.isCalendarVisible(source)
-                else -> true
+                "Favorites" -> source.id in prefs.favorites && model.isCalendarDisplayed(source)
+                "Removed" -> true
+                "Hidden" -> !model.isCalendarDisplayed(source)
+                else -> model.isCalendarDisplayed(source)
             } }
             .sortedWith(compareBy<com.tinkercobble.ham.data.CalendarSource> {
                 prefs.order[it.id] ?: Int.MAX_VALUE
             }
                 .thenBy { it.name.lowercase() }.thenBy { it.id })
-        val sections = listOf("Shown", "Hidden")
-        sections.forEach { section ->
-            val members = matches.filter { source -> (if (model.isCalendarVisible(source)) "Shown" else "Hidden") == section }
-            if (members.isNotEmpty()) {
-                item(key = "management-$section") {
-                    Text(section, style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(top = 16.dp))
-                }
-                items(members, key = { it.id }) { source ->
+        if (matches.isNotEmpty()) {
+            item(key = "management-$visibilityFilter") {
+                Text(visibilityFilter, style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 16.dp))
+            }
+            items(matches, key = { it.id }) { source ->
                 var detailsOpen by remember(source.id) { mutableStateOf(false) }
                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable {
-                        model.setCalendarVisible(source, !model.isCalendarVisible(source))
-                    }, verticalAlignment = Alignment.CenterVertically) {
-                        Text(source.name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                        Switch(checked = model.isCalendarVisible(source), onCheckedChange = { visible ->
-                            model.setCalendarVisible(source, visible)
-                        })
-                    }
-                    Text("${source.provider.name.replace('_', ' ')} · ${source.displaySource}",
-                        style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { detailsOpen = !detailsOpen }) {
-                        Text(if (detailsOpen) "Hide source details" else "Options & source details")
-                    }
-                    if (detailsOpen) {
-                    Text("Create: ${if (source.canCreate) "Reported" else "Not reported"} · " +
-                        "Edit: ${if (source.canUpdate) "Reported" else "Not reported"} · " +
-                        "Delete: ${if (source.canDelete) "Reported" else "Not reported"}",
-                        style = MaterialTheme.typography.bodySmall)
-
-                        Text("Provider ID: ${source.id}", style = MaterialTheme.typography.bodySmall)
-                        Text("Permissions come from provider metadata and current device access. " +
-                            "An individual operation may still be refused; these permissions have not been " +
-                            "independently tested for this calendar.",
+                    if (visibilityFilter == "Removed") {
+                        Text(source.name, fontWeight = FontWeight.SemiBold)
+                        Text(source.displaySource, style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = { model.removeCalendarFromApp(source, false) }) {
+                            Text("Restore calendar")
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable {
+                            model.setCalendarShown(source, !model.isCalendarDisplayed(source))
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                            Text(source.name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            Switch(checked = model.isCalendarDisplayed(source), onCheckedChange = { visible ->
+                                model.setCalendarShown(source, visible)
+                            })
+                        }
+                        Text("${source.provider.name.replace('_', ' ')} · ${source.displaySource}",
                             style = MaterialTheme.typography.bodySmall)
-                    Text("Color: ${prefs.colors[source.id] ?: source.haColor ?: "No color supplied by source"}",
-                        style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = { colorTarget = source }) { Text("Color") }
-                        TextButton(onClick = {
-                            model.setCalendarPreferences(prefs.copy(favorites =
-                                if (source.id in prefs.favorites) prefs.favorites - source.id else prefs.favorites + source.id))
-                        }) { Text(if (source.id in prefs.favorites) "★ Favorite" else "☆ Favorite") }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = { model.moveCalendarOrder(source.id, -1) }) { Text("Move up") }
-                        TextButton(onClick = { model.moveCalendarOrder(source.id, 1) }) { Text("Move down") }
-                    }
-                    TextButton(onClick = {
-                        model.setCalendarPreferences(prefs.copy(mirrorHidden =
-                            if (source.id in prefs.mirrorHidden) prefs.mirrorHidden - source.id
-                            else prefs.mirrorHidden + source.id))
-                    }) {
-                        Text(if (source.id in prefs.mirrorHidden) "Show this copy's events" else
-                            "Hide confirmed mirror's events")
-                    }
-                    Text("Use mirror hiding only after checking that another calendar shows the same events. " +
-                        "${BuildConfig.APP_NAME} does not change either source calendar.", style = MaterialTheme.typography.bodySmall)
-                    if (source.canCreate) TextButton(onClick = {
-                        model.setCalendarPreferences(prefs.copy(defaultId =
-                            if (prefs.defaultId == source.id) null else source.id))
-                    }) { Text(if (prefs.defaultId == source.id) "✓ Quick Add default (clear)" else "Set Quick Add default") }
+                        TextButton(onClick = { detailsOpen = !detailsOpen }) {
+                            Text(if (detailsOpen) "Hide source details" else "Options & source details")
+                        }
+                        if (detailsOpen) {
+                            Text("Create: ${if (source.canCreate) "Reported" else "Not reported"} · " +
+                                "Edit: ${if (source.canUpdate) "Reported" else "Not reported"} · " +
+                                "Delete: ${if (source.canDelete) "Reported" else "Not reported"}",
+                                style = MaterialTheme.typography.bodySmall)
+
+                                Text("Provider ID: ${source.id}", style = MaterialTheme.typography.bodySmall)
+                                Text("Permissions come from provider metadata and current device access. " +
+                                    "An individual operation may still be refused; these permissions have not been " +
+                                    "independently tested for this calendar.",
+                                    style = MaterialTheme.typography.bodySmall)
+                            Text("Color: ${prefs.colors[source.id] ?: source.haColor ?: "No color supplied by source"}",
+                                style = MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(onClick = { colorTarget = source }) { Text("Color") }
+                                TextButton(onClick = {
+                                    model.setCalendarPreferences(prefs.copy(favorites =
+                                        if (source.id in prefs.favorites) prefs.favorites - source.id else prefs.favorites + source.id))
+                                }) { Text(if (source.id in prefs.favorites) "★ Favorite" else "☆ Favorite") }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(onClick = { model.moveCalendarOrder(source.id, -1) }) { Text("Move up") }
+                                TextButton(onClick = { model.moveCalendarOrder(source.id, 1) }) { Text("Move down") }
+                            }
+                            TextButton(onClick = {
+                                model.setCalendarPreferences(prefs.copy(mirrorHidden =
+                                    if (source.id in prefs.mirrorHidden) prefs.mirrorHidden - source.id
+                                    else prefs.mirrorHidden + source.id))
+                            }) {
+                                Text(if (source.id in prefs.mirrorHidden) "Show this copy's events" else
+                                    "Hide confirmed mirror's events")
+                            }
+                            Text("Use mirror hiding only after checking that another calendar shows the same events. " +
+                                "${BuildConfig.APP_NAME} does not change either source calendar.", style = MaterialTheme.typography.bodySmall)
+                            if (source.canCreate) TextButton(onClick = {
+                                model.setCalendarPreferences(prefs.copy(defaultId =
+                                    if (prefs.defaultId == source.id) null else source.id))
+                            }) { Text(if (prefs.defaultId == source.id) "✓ Quick Add default (clear)" else "Set Quick Add default") }
+                            TextButton(onClick = { removeTarget = source }) {
+                                Text("Remove from app")
+                            }
+                        }
                     }
                 }
                 HorizontalDivider()
-                }
             }
         }
         if (matches.isEmpty()) item { SettingsLink("No matching calendars", "Find or add the missing calendar", onFindCalendar) }
+    }
+    removeTarget?.let { source ->
+        AlertDialog(onDismissRequest = { removeTarget = null },
+            title = { Text("Remove ${source.name} from this app?") },
+            text = { Text("Its events stay with the provider. Restore this calendar from Settings → Calendars → Removed.") },
+            confirmButton = {
+                Button(onClick = {
+                    model.removeCalendarFromApp(source, true)
+                    removeTarget = null
+                }) { Text("Remove from app") }
+            },
+            dismissButton = { TextButton(onClick = { removeTarget = null }) { Text("Cancel") } })
     }
     colorTarget?.let { source ->
         val choices = listOf("#007F86", "#B7602A", "#385EA7", "#7753A5", "#3D7E4B", "#B64052")
@@ -3752,7 +3814,7 @@ private fun SavedGroupsSection(model: HamViewModel) {
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 Text("Select only the calendars this group should display. New calendars are never added automatically.",
                     style = MaterialTheme.typography.bodySmall)
-                model.calendars.value.forEach { source ->
+                model.availableCalendarSources.forEach { source ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(source.id in selected, onCheckedChange = { checked ->
                             selected = if (checked) selected + source.id else selected - source.id
@@ -3783,7 +3845,7 @@ private fun SavedGroupsSection(model: HamViewModel) {
 @Composable
 private fun CalendarDiagnosticsPage(model: HamViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
-    val sources = model.calendars.value
+    val sources = model.availableCalendarSources
     val revision = model.readDiagnosticsRevision.intValue
     var query by remember { mutableStateOf("") }
     var history by remember { mutableStateOf<Map<String, CalendarReadDiagnostic>>(emptyMap()) }

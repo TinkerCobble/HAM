@@ -1067,17 +1067,21 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
     private val refreshMutex = Mutex()
     private val refreshGeneration = RefreshGeneration()
     var calendarPreferences = androidx.compose.runtime.mutableStateOf(calendarStore.load(preferenceScope()))
-    val visibleEvents get() = searchableEvents(includeHidden = false)
-    internal val wallCalendarSources get() = calendars.value.filter { source ->
-        isCalendarVisible(source) && (source.provider != CalendarProviderKind.ANDROID ||
-            androidEnabled.value && androidPermissionGranted.value)
+    val visibleEvents: List<AgendaEvent> get() {
+        val displayed = displayedEvents()
+        if (activeSavedGroup == null) return displayed
+        val allowed = activeGroupIds(calendars.value)
+        return displayed.filter { it.calendarId in allowed }
     }
-    internal val wallCalendarEvents get() = displayEvents(includeHidden = false)
+    internal val availableCalendarSources get() = calendars.value.filterNot { it.id in calendarPreferences.value.removed }
+    internal val shownCalendarSources get() = availableCalendarSources.filter(::isCalendarDisplayed)
+    internal val consideredCalendarIds get() = availabilityIds.value - calendarPreferences.value.removed
+    internal val wallCalendarEvents get() = displayedEvents()
     val availabilityEvents get() = AvailabilitySelection.events(
-        PendingDavAgenda.merge(events.value, pendingDavDrafts.value), calendars.value,
-        availabilityIds.value)
+        PendingDavAgenda.merge(events.value, pendingDavDrafts.value), availableCalendarSources,
+        consideredCalendarIds)
     fun setAvailabilityIncluded(source: CalendarSource, included: Boolean) {
-        if (calendars.value.none { it.id == source.id }) return
+        if (availableCalendarSources.none { it.id == source.id }) return
         val next = if (included) availabilityIds.value + source.id else availabilityIds.value - source.id
         val fingerprints = availabilityStore.androidFingerprints().toMutableMap()
         if (source.provider == CalendarProviderKind.ANDROID) {
@@ -1111,21 +1115,12 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
     fun hasPendingDavResource(event: AgendaEvent) =
         PendingDavAgenda.hasPendingResource(event, pendingDavDrafts.value) ||
             pendingDeleteStateFor(event) != null
-    private fun displayEvents(includeHidden: Boolean): List<AgendaEvent> =
+    private fun displayedEvents(): List<AgendaEvent> =
         CalendarSelection.visibleEvents(
             PendingDavAgenda.merge(events.value, pendingDavDrafts.value),
             calendarPreferences.value, androidEnabled.value, androidPermissionGranted.value,
-            androidVisibleIds.value, includeHidden, davVisibleIds.value, icsVisibleIds.value)
-
-    fun searchableEvents(includeHidden: Boolean): List<AgendaEvent> {
-        val baseline = displayEvents(includeHidden)
-        if (activeSavedGroup == null) return baseline
-        val allowed = activeGroupIds(calendars.value)
-        return PendingDavAgenda.merge(events.value, pendingDavDrafts.value).filter { event ->
-            event.calendarId in allowed && (event.provider != CalendarProviderKind.ANDROID ||
-                androidEnabled.value && androidPermissionGranted.value)
-        }
-    }
+            androidVisibleIds.value, davVisibleIds = davVisibleIds.value,
+            icsVisibleIds = icsVisibleIds.value)
     /** A bounded duplicate read for the selected destination, or all sources for appointment reconciliation. */
     suspend fun scanPhotoAppointments(dates: List<LocalDate>, calendarId: String? = null): PhotoCalendarScan {
         require(dates.isNotEmpty() && dates.size <= 100) { "Review the detected dates first" }
@@ -1316,6 +1311,28 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
         CalendarProviderKind.ICS -> source.id in icsVisibleIds.value
         CalendarProviderKind.HOME_ASSISTANT -> source.id !in calendarPreferences.value.hidden
     }
+    internal fun isCalendarDisplayed(source: CalendarSource): Boolean =
+        isCalendarVisible(source) && source.id !in calendarPreferences.value.removed &&
+            source.id !in calendarPreferences.value.mirrorHidden &&
+            (source.provider != CalendarProviderKind.ANDROID ||
+                androidEnabled.value && androidPermissionGranted.value)
+
+    internal fun removeCalendarFromApp(source: CalendarSource, removed: Boolean) {
+        val prefs = calendarPreferences.value
+        val next = if (removed) prefs.removed + source.id else prefs.removed - source.id
+        setCalendarPreferences(prefs.copy(removed = next))
+        if (calendarPreferences.value.removed == next) refresh()
+    }
+
+    internal fun setCalendarShown(source: CalendarSource, shown: Boolean) {
+        if (shown && source.id in calendarPreferences.value.mirrorHidden) {
+            val prefs = calendarPreferences.value
+            setCalendarPreferences(prefs.copy(mirrorHidden = prefs.mirrorHidden - source.id))
+            if (isCalendarVisible(source)) return
+        }
+        setCalendarVisible(source, shown)
+    }
+
     fun setCalendarVisible(source: CalendarSource, visible: Boolean) {
         // Visibility is only a display choice. Keep the user's intended Quick Add
         // destination so a temporarily hidden or unavailable source never silently
@@ -1500,7 +1517,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
         savePosition()
     }
     fun selectedWritable(id: String?) = CalendarSelection.resolveVisibleWritable(
-        id, calendars.value, ::isCalendarVisible)
+        id, calendars.value, ::isCalendarDisplayed)
     fun onAndroidWritePermissionResult() {
         androidWritePermissionGranted.value = androidProvider.canWrite()
         if (androidEnabled.value && androidPermissionGranted.value) refresh()
@@ -1625,7 +1642,9 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
                     haSources = client.calendars()
                     haDiscoverySucceeded = true
                     val needed = activeGroupIds(haSources) + availabilityIds.value
-                    val relevant = haSources.filter { isCalendarVisible(it) || it.id in needed }
+                    val relevant = haSources.filter {
+                        it.id !in calendarPreferences.value.removed && (isCalendarVisible(it) || it.id in needed)
+                    }
                     val read = client.readEvents(relevant, range.start, range.endExclusive)
                     succeeded += read.succeeded
                     received += read.events
@@ -1634,8 +1653,9 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
                 catch (e: Exception) {
                     val needed = activeGroupIds(priorHa) + availabilityIds.value
                     val problem = com.tinkercobble.ham.data.CalendarReadError.from(e).label
-                    priorHa.filter { isCalendarVisible(it) || it.id in needed }
-                        .forEach { failures[it.id] = problem }
+                    priorHa.filter {
+                        it.id !in calendarPreferences.value.removed && (isCalendarVisible(it) || it.id in needed)
+                    }.forEach { failures[it.id] = problem }
                     providerReadIssue = "Home Assistant calendars: $problem"
                 }
             } else if (!client.connected) haSources = emptyList()
@@ -1676,8 +1696,10 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
                         androidVisibleIds.value = reconciled.visibleIds
                     }
                     val groupIds = activeGroupIds(androidSources)
-                    val selected = androidSources.filter { it.id in androidVisibleIds.value ||
-                        it.id in availabilityIds.value || it.id in groupIds }
+                    val selected = androidSources.filter {
+                        it.id !in calendarPreferences.value.removed &&
+                            (it.id in androidVisibleIds.value || it.id in availabilityIds.value || it.id in groupIds)
+                    }
                     received += withContext(Dispatchers.IO) { androidProvider.events(selected, range) }
                     succeeded += selected.map { it.id }
                 } catch (e: CancellationException) { throw e }
@@ -1708,8 +1730,9 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
                     davDiscovered += account.id to present.intersect(
                         davVisibleIds.value + availabilityIds.value + groupIds)
                     for ((collection, source) in collections.zip(discovered)) {
-                        if (source.id !in davVisibleIds.value && source.id !in availabilityIds.value &&
-                            source.id !in groupIds) continue
+                        if (source.id in calendarPreferences.value.removed ||
+                            (source.id !in davVisibleIds.value && source.id !in availabilityIds.value &&
+                                source.id !in groupIds)) continue
                         try {
                             val read = withContext(Dispatchers.IO) {
                                 DavConnection.readEvents(account, collection, source, range) }
@@ -1741,8 +1764,9 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
                 subscriptions.forEach { item ->
                     val source = IcsConnection.source(item)
                     icsSources += source
-                    if (source.id !in icsVisibleIds.value && source.id !in availabilityIds.value &&
-                        source.id !in activeGroupIds(icsSources)) {
+                    if (source.id in calendarPreferences.value.removed ||
+                        (source.id !in icsVisibleIds.value && source.id !in availabilityIds.value &&
+                            source.id !in activeGroupIds(icsSources))) {
                         succeeded += source.id
                     } else try {
                         val read = withContext(Dispatchers.IO) { IcsConnection.fetch(item, range) }

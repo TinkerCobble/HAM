@@ -11,6 +11,7 @@ data class CalendarPreferences(
     val mirrorHidden: Set<String> = emptySet(),
     val order: Map<String, Int> = emptyMap(),
     val defaultView: CalendarView = CalendarView.MONTH,
+    val removed: Set<String> = emptySet(),
 ) {
     fun used(id: String) = copy(recent = (listOf(id) + recent.filterNot { it == id }).take(8))
     fun recentString() = recent.joinToString("\n")
@@ -23,7 +24,7 @@ data class CalendarPreferences(
         fun fromStored(favorites: Set<String>?, hidden: Set<String>?, defaultId: String?, recent: String?,
                        colorText: String? = null, viewText: String? = null,
                        mirrorHidden: Set<String>? = null, orderText: String? = null,
-                       defaultViewText: String? = null) =
+                       defaultViewText: String? = null, removed: Set<String>? = null) =
             CalendarPreferences(favorites?.toSet() ?: emptySet(), hidden?.toSet() ?: emptySet(),
                 defaultId, recent.orEmpty().split('\n').filter { it.isNotBlank() }.distinct().take(8),
                 colorText.orEmpty().split('\n').mapNotNull { line ->
@@ -40,7 +41,8 @@ data class CalendarPreferences(
                     val position = parts.getOrNull(1)?.toIntOrNull()
                     if (parts.size == 2 && parts[0].isNotBlank() &&
                         position != null && position in 0..10_000) parts[0] to position else null
-                }.toMap(), CalendarView.entries.find { it.name == defaultViewText } ?: CalendarView.MONTH)
+                }.toMap(), CalendarView.entries.find { it.name == defaultViewText } ?: CalendarView.MONTH,
+                removed?.toSet() ?: emptySet())
     }
 }
 
@@ -80,7 +82,7 @@ object CalendarSelection {
         val now = current.filter { it.provider == CalendarProviderKind.ANDROID }.associateBy { it.id }
         val old = prior.filter { it.provider == CalendarProviderKind.ANDROID }.associateBy { it.id }
         val choices = (visible + prefs.favorites + prefs.hidden + prefs.recent + prefs.colors.keys +
-            prefs.mirrorHidden + prefs.order.keys +
+            prefs.mirrorHidden + prefs.removed + prefs.order.keys +
             listOfNotNull(prefs.defaultId)).filter { it.startsWith("android:") }.toSet()
         val stale = choices.filterTo(mutableSetOf()) { id ->
             val source = now[id]
@@ -97,7 +99,7 @@ object CalendarSelection {
             defaultId = prefs.defaultId?.takeUnless { it in stale },
             recent = prefs.recent.filterNot { it in stale },
             colors = prefs.colors - stale, mirrorHidden = prefs.mirrorHidden - stale,
-            order = prefs.order - stale)
+            order = prefs.order - stale, removed = prefs.removed - stale)
         val identities = now.mapNotNull { (id, source) ->
             source.identityFingerprint?.let { id to it } }.toMap() +
             choices.filter { it !in now && it !in stale }.mapNotNull { id ->
@@ -113,7 +115,7 @@ object CalendarSelection {
             (androidEnabled && androidPermissionGranted && event.calendarId in androidVisibleIds)
         val davAllowed = event.provider != CalendarProviderKind.CALDAV || event.calendarId in davVisibleIds
         val icsAllowed = event.provider != CalendarProviderKind.ICS || event.calendarId in icsVisibleIds
-        androidAllowed && davAllowed && icsAllowed &&
+        event.calendarId !in prefs.removed && androidAllowed && davAllowed && icsAllowed &&
             (includeHidden || event.calendarId !in prefs.hidden && event.calendarId !in prefs.mirrorHidden)
     }
 

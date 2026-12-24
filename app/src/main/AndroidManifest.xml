@@ -102,6 +102,7 @@
             </intent-filter>
             <intent-filter>
                 <action android:name="com.tinkercobble.ham.REVIEW_CINDERFILE_EVENT" />
+                <action android:name="com.tinkercobble.ham.REVIEW_CINDERFILE_SCHEDULE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
