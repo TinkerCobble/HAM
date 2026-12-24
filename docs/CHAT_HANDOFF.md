@@ -1,3 +1,9 @@
+## December 23, 2026 | CinderDiem 0.3.79 published
+
+- **Release** — Build 195 is live on [CinderCat Apps](https://apps.cindercat.cc/cinderdiem/), the [CinderCat Android repository](https://apps.cindercat.cc/fdroid/repo/), and the established [publisher updater](https://tinkercobble.com/ham/update.json). CinderCat signed catalog revision is 1798085869.
+- **Source and verification** — [Public source v0.3.79](https://github.com/TinkerCobble/HAM/tree/v0.3.79) points to 2150eba with app files identical to the tested signed pilot. Source and history scans passed. The signed APK and matching source archive passed independent publisher R2 and public HTTPS read-back and the live artifact checks.
+- **Recovery** — Earlier APK and source routes remain available. The publisher and catalog deployment receipts and exact artifacts are preserved.
+
 ## Latest session — 2026-12-23 | CinderFile paper drafts
 
 - **Repository and branch** — codex/cinderfile-event-draft from release v0.3.78 at 68f7f06. This pilot is held locally.
