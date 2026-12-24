@@ -400,7 +400,7 @@ internal fun PhotoAppointmentPage(model: HamViewModel, initialUri: Uri?,
         AlertDialog(onDismissRequest = { choosingFor = null },
             title = { Text("Choose a writable calendar") },
             text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                model.calendars.value.filter { it.canCreate }.forEach { source ->
+                model.shownCalendarSources.filter { it.canCreate }.forEach { source ->
                     TextButton(onClick = { update(rowId) { it.copy(calendarId = source.id) }; choosingFor = null },
                         modifier = Modifier.fillMaxWidth()) { Text("${source.name} · ${source.provider.label()}") }
                 }
@@ -409,7 +409,7 @@ internal fun PhotoAppointmentPage(model: HamViewModel, initialUri: Uri?,
     if (choosingForAll) AlertDialog(onDismissRequest = { choosingForAll = false },
         title = { Text("Choose a writable calendar for this batch") },
         text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-            model.calendars.value.filter { it.canCreate }.forEach { source ->
+            model.shownCalendarSources.filter { it.canCreate }.forEach { source ->
                 TextButton(onClick = {
                     rows = rows.map { it.copy(calendarId = source.id) }
                     choosingForAll = false

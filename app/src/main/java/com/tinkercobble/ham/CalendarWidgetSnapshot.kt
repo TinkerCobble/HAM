@@ -47,6 +47,7 @@ internal data class CalendarWidgetSnapshot(
                     CalendarProviderKind.ICS -> source.id in icsVisible && source.id in icsSubscriptions
                 }
                 allowed && source.id !in preferences.hidden && source.id !in preferences.mirrorHidden &&
+                    source.id !in preferences.removed &&
                     (selection == null || CalendarWidgetSettings.calendarKey(source) in selection)
             }
             val allowedSources = selected.map { it.provider to it.id }.toSet()

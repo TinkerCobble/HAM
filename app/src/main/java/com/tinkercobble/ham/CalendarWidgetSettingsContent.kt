@@ -38,9 +38,7 @@ import com.tinkercobble.ham.ui.HamViewModel
 internal fun CalendarWidgetSettingsContent(model: HamViewModel) {
     val context = LocalContext.current
     val settings = remember(context, model.server.value) { CalendarWidgetSettings(context) }
-    val calendars = model.calendars.value.filter {
-        model.isCalendarVisible(it) && it.id !in model.calendarPreferences.value.mirrorHidden
-    }.associateBy(CalendarWidgetSettings::calendarKey)
+    val calendars = model.shownCalendarSources.associateBy(CalendarWidgetSettings::calendarKey)
     var editing by remember { mutableStateOf<ScheduleWidget?>(null) }
     var editSelection by remember { mutableStateOf(emptySet<String>()) }
     var savedSelections by remember(settings) {

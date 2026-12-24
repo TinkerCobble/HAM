@@ -27,6 +27,7 @@ class CalendarPreferenceStore(context: Context) {
             prefs.getStringSet(key + "mirror_hidden", emptySet()),
             prefs.getString(key + "order", ""),
             prefs.getString(key + "default_view", null),
+            prefs.getStringSet(key + "removed", emptySet()),
         )
     }
     fun save(server: String, value: CalendarPreferences, durable: Boolean = false) {
@@ -40,6 +41,7 @@ class CalendarPreferenceStore(context: Context) {
             .putString(key + "view", value.view.name)
             .putString(key + "default_view", value.defaultView.name)
             .putStringSet(key + "mirror_hidden", value.mirrorHidden.toSet())
+            .putStringSet(key + "removed", value.removed.toSet())
             .putString(key + "order", value.order.entries.sortedBy { it.key }
                 .joinToString("\n") { "${it.key}\t${it.value}" })
         if (durable) check(edit.commit()) { "Could not save migrated calendar settings" }

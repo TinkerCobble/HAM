@@ -1,3 +1,9 @@
+## December 24, 2026 | Schedules from CinderFile
+
+- **Behavior** — CinderDiem previews many titled all-day events from one reviewed paper. Choose one writable calendar, optionally skip entries, and approve the batch once. Each event keeps its own date or range and the link to the same original paper. Submitted entries are tracked independently from drafts still to review. Quick Add drafts stay separate.
+- **Prior improvements included** — Single-paper handoffs prefill Quick Add. The established calendar visibility rules include a reversible Removed list. Native Nextcloud read-only subscriptions tolerate missing UTC suffixes on document timestamps without changing event dates or times.
+- **Validation** — All 223 JVM tests and release lint passed. Isolated Android verification saved two independent all-day events into a synthetic calendar, including a two-day range, and read back the paper reference on both. The signed build installed in place on the test phone and kept its original installation timestamp.
+
 ## December 23, 2026 | CinderDiem 0.3.79 published
 
 - **Release** — Build 195 is live on [CinderCat Apps](https://apps.cindercat.cc/cinderdiem/), the [CinderCat Android repository](https://apps.cindercat.cc/fdroid/repo/), and the established [publisher updater](https://tinkercobble.com/ham/update.json). CinderCat signed catalog revision is 1798085869.

@@ -111,7 +111,7 @@ internal fun WallCalendarPage(model: HamViewModel, openFocus: Int, onExit: () ->
     DisposableEffect(model) { onDispose { model.setWallCalendarRange(null) } }
 
     WallCalendarScreenOptions(settings.stayAwake, settings.dimAtNight)
-    val available = model.wallCalendarSources
+    val available = model.shownCalendarSources
     val sources = available.filter(settings::shows)
     val byId = sources.associateBy { it.id }
     val events = model.wallCalendarEvents.filter { it.calendarId in byId }

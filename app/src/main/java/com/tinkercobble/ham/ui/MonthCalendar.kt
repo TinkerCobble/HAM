@@ -75,7 +75,12 @@ internal fun CalendarVisibilityPane(
     onClose: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val sources = model.calendars.value
+    val activeGroup = model.activeSavedGroup
+    val available = model.shownCalendarSources
+    val sources = if (activeGroup == null) available else {
+        val groupIds = SavedGroupSelection.activeSourceIds(model.savedGroups.value, model.calendars.value)
+        available.filter { it.id in groupIds }
+    }
     val order = model.calendarPreferences.value.order
     val locale = LocalConfiguration.current.locales[0]
     val sections = remember(sources, order, locale) {
@@ -86,10 +91,6 @@ internal fun CalendarVisibilityPane(
             .groupBy { it.provider }.toSortedMap()
     }
     val duplicates = remember(sources) { sources.groupingBy { it.name }.eachCount() }
-    val activeGroup = model.activeSavedGroup
-    val groupIds = if (activeGroup == null) emptySet()
-        else SavedGroupSelection.activeSourceIds(model.savedGroups.value, sources)
-
     Surface(modifier = modifier, color = scheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 6.dp),
@@ -124,17 +125,15 @@ internal fun CalendarVisibilityPane(
                         )
                     }
                     items(members, key = { it.id }) { source ->
-                        val shown = if (activeGroup == null) model.isCalendarVisible(source)
-                            else source.id in groupIds
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                .toggleable(shown, enabled = activeGroup == null, role = Role.Checkbox,
+                                .toggleable(true, enabled = activeGroup == null, role = Role.Checkbox,
                                     onValueChange = { model.setCalendarVisible(source, it) })
                                 .padding(horizontal = 6.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(checked = shown, onCheckedChange = null, enabled = activeGroup == null)
+                            Checkbox(checked = true, onCheckedChange = null, enabled = activeGroup == null)
                             Box(Modifier.size(7.dp).background(calendarColor(model, source.id, source.haColor), CircleShape))
                             Column(Modifier.weight(1f)) {
                                 Text(source.name, style = MaterialTheme.typography.bodyMedium)

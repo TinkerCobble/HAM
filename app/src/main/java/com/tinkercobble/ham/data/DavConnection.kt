@@ -77,6 +77,9 @@ object DavConnection {
         <d:propfind xmlns:d="DAV:" xmlns:i="http://apple.com/ns/ical/" xmlns:c="urn:ietf:params:xml:ns:caldav">
         <d:prop><d:displayname/><d:resourcetype/><d:current-user-privilege-set/><i:calendar-color/><c:supported-calendar-component-set/></d:prop>
         </d:propfind>""".trimIndent()
+    private val utcMetadataWithoutSuffix =
+        Regex("(?m)^(CREATED|DTSTAMP|LAST-MODIFIED):[0-9]{8}T[0-9]{6}$")
+
     private fun calendarQuery(range: DateRange): String {
         val format = DateTimeFormatter.ofPattern("yyyyMMdd")
         // Expand the UTC query around local dates; the final result is filtered by occursOn.
@@ -205,7 +208,9 @@ object DavConnection {
             repeat(4) {
                 val request = Request.Builder().url(url).method("PROPFIND",
                     body.toRequestBody("application/xml; charset=utf-8".toMediaType()))
-                    .header("Depth", depth).header("Authorization", auth).build()
+                    .header("Depth", depth).header("Authorization", auth)
+                    .apply { if (kind == DavKind.CALDAV) header("X-NC-CalDAV-Webcal-Caching", "On") }
+                    .build()
                 http.newCall(request).execute().use { response ->
                     if (response.code in 300..399) {
                         val next = response.header("Location")?.let { url.resolve(it) }
@@ -251,6 +256,7 @@ object DavConnection {
             listCalendars.toRequestBody("application/xml; charset=utf-8".toMediaType()))
             .header("Depth", "1")
             .header("Authorization", Credentials.basic(account.username, account.secret, Charsets.UTF_8))
+            .apply { if (account.kind == DavKind.CALDAV) header("X-NC-CalDAV-Webcal-Caching", "On") }
             .build()
         val bytes = http.newCall(request).execute().use { response ->
             check(response.code == 207) { "Calendar collection query failed" }
@@ -269,6 +275,7 @@ object DavConnection {
             calendarQuery(range).toRequestBody("application/xml; charset=utf-8".toMediaType()))
             .header("Depth", "1")
             .header("Authorization", Credentials.basic(account.username, account.secret, Charsets.UTF_8))
+            .apply { if (account.kind == DavKind.CALDAV) header("X-NC-CalDAV-Webcal-Caching", "On") }
             .build()
         val bytes = http.newCall(request).execute().use { response ->
             check(response.code == 207) { "Calendar event query failed" }
@@ -292,8 +299,16 @@ object DavConnection {
             if (data == null) { unreadable++; missingData++; continue }
             // XML normalizes literal CRLF to LF. Restore iCalendar line endings
             // so folded content lines can be unfolded by the calendar parser.
-            val ics = data.replace("\r\n", "\n").replace("\n", "\r\n").toByteArray(Charsets.UTF_8)
-            val item = try { IcsEventParser.parse(ics, source, range) }
+            val lines = data.replace("\r\n", "\n").replace("\n", "\r\n")
+            val ics = lines.toByteArray(Charsets.UTF_8)
+            // Some cached subscription items omit the required UTC suffix on metadata timestamps.
+            // Leave DTSTART, DTEND and the original resource bytes as returned by the provider.
+            val isReadOnlyCalDav = account.kind == DavKind.CALDAV &&
+                !collection.canCreate && !collection.canUpdate && !collection.canDelete
+            val parserBytes = if (isReadOnlyCalDav)
+                utcMetadataWithoutSuffix.replace(lines) { it.value + "Z" }.toByteArray(Charsets.UTF_8)
+            else ics
+            val item = try { IcsEventParser.parse(parserBytes, source, range) }
                 catch (_: Exception) { unreadable++; unparseableData++; continue }
             received += item.events.filter { event -> event.occursIn(range) }.map { event ->
                 event to ((event.uid to event.recurrenceId) in item.detachedOccurrenceKeys)
