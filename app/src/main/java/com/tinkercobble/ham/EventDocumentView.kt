@@ -1,7 +1,10 @@
 package com.tinkercobble.ham
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -40,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.tinkercobble.ham.data.AgendaEvent
+import com.tinkercobble.ham.data.CinderFileReference
 import com.tinkercobble.ham.data.EventDocuments
 import com.tinkercobble.ham.data.HomeAssistantClient
 import kotlinx.coroutines.CancellationException
@@ -74,6 +78,20 @@ internal fun DayDocumentsDialog(events: List<AgendaEvent>, offline: Boolean, onB
 internal fun SupportingDocumentLinks(documents: EventDocuments, offline: Boolean) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    documents.paper?.let { paper ->
+        OutlinedButton(onClick = {
+            val packageName = if (BuildConfig.DEBUG) "com.tinkercobble.schoolpapers.acceptance"
+                else "com.tinkercobble.schoolpapers"
+            val intent = Intent(CinderFileReference.ACTION_OPEN, Uri.parse(paper.toString()))
+                .setClassName(packageName, "com.tinkercobble.schoolpapers.MainActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            try {
+                context.startActivity(intent)
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(context, "Open this on the device with the CinderFile paper.", Toast.LENGTH_LONG).show()
+            }
+        }) { Text("Open paper in CinderFile") }
+    }
     for (link in documents.links) {
         OutlinedButton(
             enabled = !offline,
@@ -99,7 +117,9 @@ internal fun SupportingDocumentLinks(documents: EventDocuments, offline: Boolean
         }
         if (imageOpen && !offline) OriginalImageDialog(id, close = { imageOpen = false })
     }
-    if (offline) Text("Turn off Offline to open supporting documents.")
+    if (offline && (documents.links.isNotEmpty() || documents.imageId != null)) {
+        Text("Turn off Offline to open online supporting documents.")
+    }
 }
 
 @Composable

@@ -1,3 +1,10 @@
+## Latest session — 2026-12-23 | CinderFile paper drafts
+
+- **Repository and branch** — codex/cinderfile-event-draft from release v0.3.78 at 68f7f06. This pilot is held locally.
+- **Change** — CinderDiem can review one dated CinderFile paper, choose a writable calendar and save the range as an all-day event. The event stores a validated paper reference in its description. Supporting documents opens that paper in its CinderFile library. Calendar data is saved only after CinderDiem confirmation.
+- **Validation** — 222 JVM tests, release and lint with zero errors. Android 16 verified the two-app round trip, and an isolated Android calendar test saved the full range and read back its paper link.
+- **Release and recovery** — Private signed build 195 installed over build 194 on the Note8 and retained the first-install timestamp. No public feed, store submission or Pixel 8 update. Previous signed APKs and private recovery are available.
+
 ## Wall Calendar week start — CinderDiem 0.3.78
 
 - **Behavior** — Wall Calendar settings has a separate **Week starts on** choice. Follow app setting preserves the existing layout, named weekdays set a fixed first column, and Today starts each visible week on the current weekday. The choice applies to Wall Calendar in Month and Week views. The main calendar keeps its own setting.

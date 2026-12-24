@@ -155,6 +155,7 @@ import com.tinkercobble.ham.data.QuickAddDraft
 import com.tinkercobble.ham.data.QuickAddDraftStore
 import com.tinkercobble.ham.data.AddressVerification
 import com.tinkercobble.ham.data.EventDocuments
+import com.tinkercobble.ham.data.CinderFileReference
 import com.tinkercobble.ham.data.EventImageAttachment
 import com.tinkercobble.ham.data.ScreenshotExtraction
 import com.tinkercobble.ham.data.LocalTask
@@ -201,6 +202,7 @@ import java.util.UUID
 
 class MainActivity : ComponentActivity() {
     private var sharedScreenshot by mutableStateOf<Uri?>(null)
+    private var paperDraft by mutableStateOf<EventCopyRequest?>(null)
     private var openPinnedId by mutableStateOf<String?>(null)
     private var widgetNavigation by mutableStateOf<CalendarWidgetNavigation?>(null)
     private fun acceptReminder(incoming: Intent?) {
@@ -208,6 +210,9 @@ class MainActivity : ComponentActivity() {
             openPinnedId = incoming.getStringExtra(LocalReminderAlarms.EXTRA_ID)
     }
     private fun acceptShare(incoming: Intent?) {
+        incoming?.let(CinderFileReference::draft)?.let { draft ->
+            paperDraft = EventCopyRequest(UUID.randomUUID(), draft, null, "CinderFile")
+        }
         if (incoming?.action == Intent.ACTION_SEND && incoming.type?.startsWith("image/") == true)
             sharedScreenshot = (if (android.os.Build.VERSION.SDK_INT >= 33)
                 incoming.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
@@ -233,7 +238,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
             HamTheme { HamApp(model, sharedScreenshot, { sharedScreenshot = null },
-                openPinnedId, { openPinnedId = null }, widgetNavigation, { widgetNavigation = null }) }
+                openPinnedId, { openPinnedId = null }, widgetNavigation, { widgetNavigation = null },
+                paperDraft, { paperDraft = null }) }
         }
     }
     override fun onStart() {
@@ -260,7 +266,7 @@ class MainActivity : ComponentActivity() {
 private val pages = listOf("Today", "Calendar", "Wall Calendar", "Quick Add", "Find Time", "Tasks", "Search", "Settings", "About")
 private val dayFormat = DateTimeFormatter.ofPattern("EEE, MMM d")
 internal data class EventCopyRequest(val id: java.util.UUID, val draft: IcsImportDraft,
-    val sourceId: String, val sourceName: String, val moveSource: AgendaEvent? = null)
+    val sourceId: String?, val sourceName: String, val moveSource: AgendaEvent? = null)
 
 @Composable
 private fun TodayCalendarButton(date: LocalDate, onClick: () -> Unit) {
@@ -306,7 +312,8 @@ private fun TodayCalendarButton(date: LocalDate, onClick: () -> Unit) {
 @Composable
 private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
     clearShare: () -> Unit, openPinnedId: String?, clearPinned: () -> Unit,
-    widgetNavigation: CalendarWidgetNavigation?, clearWidgetNavigation: () -> Unit) {
+    widgetNavigation: CalendarWidgetNavigation?, clearWidgetNavigation: () -> Unit,
+    paperDraft: EventCopyRequest?, clearPaperDraft: () -> Unit) {
     val context = LocalContext.current
     val activity = context as ComponentActivity
     val scope = rememberCoroutineScope()
@@ -360,6 +367,13 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
         }
     }
     var eventCopy by remember { mutableStateOf<EventCopyRequest?>(null) }
+    LaunchedEffect(paperDraft?.id) {
+        if (paperDraft != null) {
+            eventCopy = paperDraft
+            showPage("Quick Add")
+            clearPaperDraft()
+        }
+    }
     var screenshotUri by remember { mutableStateOf<Uri?>(null) }
     var photoImportUri by remember { mutableStateOf<Uri?>(null) }
     val screenshotPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -2129,7 +2143,7 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
             importIndex = 0
             confirmImport = false
             importError = ""
-            copyOrigin = copyRequest.sourceId to copyRequest.sourceName
+            copyOrigin = copyRequest.sourceId?.let { it to copyRequest.sourceName }
             moveSource = copyRequest.moveSource
             selectedId = null
             onCopyConsumed()
@@ -2254,9 +2268,11 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
             dismissButton = { TextButton(onClick = { deleteTemplateId = null }) { Text("Cancel") } })
     }
     imported?.getOrNull(importIndex)?.let { draft ->
+        val paper = CinderFileReference.read(draft.description)
         Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (moveSource != null) "Review Android calendar move" else if (copyOrigin != null) "Review event copy" else
+            Text(if (paper != null && copyOrigin == null) "Review event from CinderFile"
+                else if (moveSource != null) "Review Android calendar move" else if (copyOrigin != null) "Review event copy" else
                 "Review ICS import · event ${importIndex + 1} of ${imported?.size ?: 0}",
                 style = MaterialTheme.typography.titleMedium)
             if (copyOrigin != null) Text(if (moveSource != null)
@@ -2268,7 +2284,9 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
                 else " · ${draft.startText}–${draft.endText}")
             if (draft.repeat != null) Text("Repeats: ${draft.repeat.label}")
             if (draft.location.isNotBlank()) Text("Location: ${draft.location}")
-            if (draft.description.isNotBlank()) Text("Description: ${draft.description}")
+            if (paper != null) {
+                SupportingDocumentLinks(EventDocuments(emptyList(), null, paper), model.offline.value)
+            } else if (draft.description.isNotBlank()) Text("Description: ${draft.description}")
             Text("Calendar: ${choice?.name ?: "Choose a writable calendar"}")
             OutlinedButton(onClick = { chooser = true }) { Text("Choose destination calendar") }
             val seriesSupported = draft.repeat == null || choice?.provider == CalendarProviderKind.ANDROID ||
@@ -2284,7 +2302,8 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
                     style = MaterialTheme.typography.bodySmall)
             Button(onClick = { confirmImport = true }, enabled = choice != null && seriesSupported &&
                 multiDaySupported && !model.loading.value) {
-                Text(if (moveSource != null) "Review move" else if (copyOrigin != null) "Review copy" else "Review import")
+                Text(if (paper != null && copyOrigin == null) "Review and save event"
+                    else if (moveSource != null) "Review move" else if (copyOrigin != null) "Review copy" else "Review import")
             }
             TextButton(onClick = { imported = null; importIndex = 0; confirmImport = false;
                 copyOrigin = null; moveSource = null }, enabled = !model.loading.value) {

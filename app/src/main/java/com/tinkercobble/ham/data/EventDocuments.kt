@@ -2,8 +2,8 @@ package com.tinkercobble.ham.data
 
 import java.net.URI
 
-internal data class EventDocuments(val links: List<URI>, val imageId: String?) {
-    val isEmpty get() = links.isEmpty() && imageId == null
+internal data class EventDocuments(val links: List<URI>, val imageId: String?, val paper: URI? = null) {
+    val isEmpty get() = links.isEmpty() && imageId == null && paper == null
 
     companion object {
         private val link = Regex("""https://[^\s<>"']+""", RegexOption.IGNORE_CASE)
@@ -29,7 +29,7 @@ internal data class EventDocuments(val links: List<URI>, val imageId: String?) {
             }
             val links = (event.documentUrls.asSequence().mapNotNull(::webUri) + notesLinks)
                 .distinct().take(20).toList()
-            return EventDocuments(links, image.id)
+            return EventDocuments(links, image.id, CinderFileReference.read(image.notes))
         }
     }
 }

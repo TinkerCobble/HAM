@@ -7,6 +7,7 @@ import android.provider.CalendarContract
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tinkercobble.ham.data.AndroidCalendarProvider
+import com.tinkercobble.ham.data.CinderFileReference
 import com.tinkercobble.ham.data.DateRange
 import com.tinkercobble.ham.data.IcsSingleEventImport
 import org.junit.Assert.assertEquals
@@ -87,6 +88,13 @@ class IcsBatchAndroidImportInstrumentedTest {
                 drafts[0].title, drafts[0].description, drafts[0].location) }.isFailure)
             assertEquals(listOf("Keep unrelated"),
                 provider.events(listOf(unrelated), range).map { it.summary })
+            val link = "cinderfile://paper/5a4795c3-b129-4e96-82d8-7d2834ccff20"
+            val paper = checkNotNull(CinderFileReference.draft(
+                "Synthetic paper schedule", "2026-11-07", "2026-11-09", link))
+            provider.createAllDay(target, paper.date, paper.title, paper.description, paper.location, paper.endExclusive)
+            val createdPaper = provider.events(listOf(target), range).single { it.summary == paper.title }
+            assertEquals(link, CinderFileReference.read(createdPaper.description).toString())
+            assertEquals("2026-11-10", createdPaper.end)
         } finally {
             created.forEach { (syncUri, id) ->
                 resolver.delete(CalendarContract.Events.CONTENT_URI,
