@@ -1,3 +1,7 @@
+## 2026-12-25 | CinderDiem7 1.0.9 (10)
+
+The separate Direct package uses signed CinderCat release information with its own package ID. Build 9 and earlier require an in-place APK or repository update. The publisher release uses the existing signing identity. See [update policy](PRIVACY_DATA_FLOW.md) and [release notes](STATUS.md). Recovery uses the earlier tag and a higher corrective version if needed. No migration.
+
 ## Wall Calendar week start — CinderDiem7 1.0.8
 
 - **Behavior** — Wall Calendar settings has a separate **Week starts on** choice. Follow app setting preserves the existing layout, named weekdays set a fixed first column, and Today starts each visible week on the current weekday. The choice applies to Wall Calendar in Month and Week views. The main calendar keeps its own setting.

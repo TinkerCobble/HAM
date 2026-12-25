@@ -7,12 +7,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UpdatePolicyTest {
-    private val url = "https://tinkercobble.com/downloads/ham/ham-0.2.0-code16.apk"
+    private val url = "https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v0.2.0/cinderdiem7-0.2.0-code16.apk"
     private val hash = "a".repeat(64)
 
-    @Test fun acceptsOnlyMatchingDevReleaseAndSafeMetadata() {
-        fun valid(pkg: String = UpdatePolicy.PACKAGE, channel: String = "ham",
-                  name: String = "0.2.0", sdk: Int = 28, link: String = url,
+    @Test fun acceptsOnlyMatchingTabletReleaseAndSafeMetadata() {
+        fun valid(pkg: String = UpdatePolicy.PACKAGE, channel: String = "stable",
+                  name: String = "0.2.0", sdk: Int = 25, link: String = url,
                   digest: String = hash) = UpdatePolicy.validMetadata(pkg, channel, 16, name, sdk, link, digest)
         assertTrue(valid())
         assertFalse(valid(pkg = "com.tinkercobble.ham.dev"))
@@ -25,6 +25,13 @@ class UpdatePolicyTest {
         assertFalse(valid(link = "$url?token=secret"))
         assertFalse(valid(link = "https://tinkercobble.com/downloads/ham/ham-0.2.0-code11%2Fbad.apk"))
         assertFalse(valid(digest = "b".repeat(63)))
+    }
+
+    @Test fun onlyGithubReleaseAssetsAreAllowedAsRedirects() {
+        assertTrue(UpdatePolicy.allowedAssetRedirect("https://release-assets.githubusercontent.com/github-production-release-asset/42/sample"))
+        assertFalse(UpdatePolicy.allowedAssetRedirect("https://release-assets.githubusercontent.com.example.org/github-production-release-asset/42/a"))
+        assertFalse(UpdatePolicy.allowedAssetRedirect("http://release-assets.githubusercontent.com/github-production-release-asset/42/b"))
+        assertFalse(UpdatePolicy.allowedAssetRedirect("https://example.org/a"))
     }
 
     @Test fun onlyNewerUndismissedVersionCanPrompt() {

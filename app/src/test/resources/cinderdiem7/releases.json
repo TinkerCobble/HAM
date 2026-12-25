@@ -1,0 +1,393 @@
+{
+  "schemaVersion": 1,
+  "revision": 1798234010,
+  "generatedAt": "2026-12-25T21:26:50Z",
+  "expiresAt": "2027-01-24T21:26:50Z",
+  "signingKeyId": "782412ada35e3aa05e1e7afe85fa8405bbd94782f0778e38d1cb61a618fcf11e",
+  "kind": "application",
+  "product": {
+    "id": "com.tinkercobble.cinderdiem7",
+    "slug": "cinderdiem7",
+    "name": "CinderDiem7",
+    "platforms": [
+      "android"
+    ],
+    "sourceRepositoryUrl": "https://github.com/TinkerCobble/HAM/tree/cinderdiem7",
+    "license": "GPL-3.0-only",
+    "privacyPolicyUrl": "https://tinkercobble.com/ham/privacy/",
+    "pageUrl": "https://apps.cindercat.cc/cinderdiem7/",
+    "feedUrl": "https://apps.cindercat.cc/cinderdiem7/releases.json"
+  },
+  "releases": [
+    {
+      "version": "1.0.8",
+      "versionCode": 9,
+      "releasedAs": "CinderDiem7",
+      "publishedOn": "2026-12-21",
+      "channel": "stable",
+      "securityUpdate": false,
+      "status": "active",
+      "warnings": [],
+      "changelog": [
+        "Choose Sunday, another weekday, or Today as the first column in Wall Calendar Month and Week views."
+      ],
+      "artifacts": [
+        {
+          "kind": "installer",
+          "filename": "cinderdiem7-1.0.8-code9.apk",
+          "url": "https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v1.0.8/cinderdiem7-1.0.8-code9.apk",
+          "bytes": 34337367,
+          "sha256": "9fb93d3ae3179cac00a4e4fc1254c2d9ae0c28eb0a46a28d2b55c5999a1bf3b2",
+          "platform": {
+            "system": "android",
+            "minimumOs": "Android 7.1 (API 25)",
+            "architectures": [
+              "arm64-v8a",
+              "armeabi-v7a",
+              "x86",
+              "x86_64"
+            ]
+          },
+          "applicationId": "com.tinkercobble.cinderdiem7",
+          "signingCertificateSha256": "fd8acd492f859a8bc6e739c2ca00fefe4fb0d73c7906b0a3a3512ecebf212283"
+        },
+        {
+          "kind": "source",
+          "filename": "cinderdiem7-1.0.8-code9-source.zip",
+          "url": "https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v1.0.8/cinderdiem7-1.0.8-code9-source.zip",
+          "bytes": 5069876,
+          "sha256": "2d9a34aff9121b1c1fb41b44f0a0538dce46fe25dad7fc1e51de2aebed1370a8"
+        }
+      ]
+    },
+    {
+      "version": "1.0.7",
+      "versionCode": 8,
+      "releasedAs": "CinderDiem7",
+      "publishedOn": "2026-12-21",
+      "channel": "stable",
+      "securityUpdate": false,
+      "status": "active",
+      "warnings": [],
+      "changelog": [
+        "Wall Calendar starts at today in a large, scrolling Month view.",
+        "Choose the calendars it displays and use their source colors or individual local overrides."
+      ],
+      "artifacts": [
+        {
+          "kind": "installer",
+          "filename": "cinderdiem7-1.0.7-code8.apk",
+          "url": "https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v1.0.7/cinderdiem7-1.0.7-code8.apk",
+          "bytes": 34337367,
+          "sha256": "b5b613327219d1897bc5b588d5203cddd75906847bdb1b405ed41f1a664481a6",
+          "platform": {
+            "system": "android",
+            "minimumOs": "Android 7.1 (API 25)",
+            "architectures": [
+              "arm64-v8a",
+              "armeabi-v7a",
+              "x86",
+              "x86_64"
+            ]
+          },
+          "applicationId": "com.tinkercobble.cinderdiem7",
+          "signingCertificateSha256": "fd8acd492f859a8bc6e739c2ca00fefe4fb0d73c7906b0a3a3512ecebf212283"
+        },
+        {
+          "kind": "source",
+          "filename": "cinderdiem7-1.0.7-code8-source.zip",
+          "url": "https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v1.0.7/cinderdiem7-1.0.7-code8-source.zip",
+          "bytes": 5079633,
+          "sha256": "734e51bd4a2b7b78ffdd504d502c775ce29bd544d1ad1e8550cd0a639f17e8bb"
+        }
+      ]
+    },
+    {
+      "version": "1.0.6",
+      "versionCode": 7,
+      "releasedAs": "CinderDiem7",
+      "publishedOn": "2026-12-21",
+      "channel": "stable",
+      "securityUpdate": false,
+      "status": "active",
+      "warnings": [],
+      "changelog": [
+        "Open Supporting documents from a calendar day or event to see linked flyers, PDFs, and original images."
+      ],
+      "artifacts": [
+        {
+          "kind": "installer",
+          "filename": "cinderdiem7-1.0.6-code7.apk",
+          "url": "https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v1.0.6/cinderdiem7-1.0.6-code7.apk",
+          "bytes": 34427678,
+          "sha256": "7ba9be18372a8e1ef8e761ddb8abf4cf404c1a492a11f6b217d975764d9ab6ec",
+          "platform": {
+            "system": "android",
+            "minimumOs": "Android 7.1 (API 25)",
+            "architectures": [
+              "arm64-v8a",
+              "armeabi-v7a",
+              "x86",
+              "x86_64"
+            ]
+          },
+          "applicationId": "com.tinkercobble.cinderdiem7",
+          "signingCertificateSha256": "fd8acd492f859a8bc6e739c2ca00fefe4fb0d73c7906b0a3a3512ecebf212283"
+        },
+        {
+          "kind": "source",
+          "filename": "cinderdiem7-1.0.6-code7-source.zip",
+          "url": "https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v1.0.6/cinderdiem7-1.0.6-code7-source.zip",
+          "bytes": 5058052,
+          "sha256": "bff8493bf4419a6a68104016d6cbebab3b30c3d2cd8991fa41c3411d3115fc3f"
+        }
+      ]
+    },
+    {
+      "version": "1.0.5",
+      "versionCode": 6,
+      "releasedAs": "CinderDiem7",
+      "publishedOn": "2026-12-18",
+      "channel": "stable",
+      "securityUpdate": false,
+      "status": "active",
+      "warnings": [],
+      "changelog": [
+        "Tap the larger date tile to jump to today in Month. The current date is easier to find and read."
+      ],
+      "artifacts": [
+        {
+          "kind": "installer",
+          "filename": "cinderdiem7-1.0.5-code6.apk",
+          "url": "https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v1.0.5/cinderdiem7-1.0.5-code6.apk",
+          "bytes": 34304599,
+          "sha256": "e6dcdc1fd8daf32ca104e4398a0ef9c8fab460898afc9ea155ad669ad78c2bb3",
+          "platform": {
+            "system": "android",
+            "minimumOs": "Android 7.1 (API 25)",
+            "architectures": [
+              "arm64-v8a",
+              "armeabi-v7a",
+              "x86",
+              "x86_64"
+            ]
+          },
+          "applicationId": "com.tinkercobble.cinderdiem7",
+          "signingCertificateSha256": "fd8acd492f859a8bc6e739c2ca00fefe4fb0d73c7906b0a3a3512ecebf212283"
+        },
+        {
+          "kind": "source",
+          "filename": "cinderdiem7-1.0.5-code6-source.zip",
+          "url": "https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v1.0.5/cinderdiem7-1.0.5-code6-source.zip",
+          "bytes": 5052812,
+          "sha256": "ee653919240fb104d9f9aff5272da654cb7d87b35f324bee8da9eb8160975986"
+        }
+      ]
+    },
+    {
+      "version": "1.0.4",
+      "versionCode": 5,
+      "releasedAs": "CinderDiem7",
+      "publishedOn": "2026-12-18",
+      "channel": "stable",
+      "securityUpdate": false,
+      "status": "active",
+      "warnings": [],
+      "changelog": [
+        "Choose multiple Nextcloud task lists or select all, and add tasks directly to the list you choose."
+      ],
+      "artifacts": [
+        {
+          "kind": "installer",
+          "filename": "cinderdiem7-1.0.4-code5.apk",
+          "url": "https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v1.0.4/cinderdiem7-1.0.4-code5.apk",
+          "bytes": 34304599,
+          "sha256": "5499af4ef44688c3387d38ad1cb2fca872d4c26db63eb4944ac7fb08f15b4732",
+          "platform": {
+            "system": "android",
+            "minimumOs": "Android 7.1 (API 25)",
+            "architectures": [
+              "arm64-v8a",
+              "armeabi-v7a",
+              "x86",
+              "x86_64"
+            ]
+          },
+          "applicationId": "com.tinkercobble.cinderdiem7",
+          "signingCertificateSha256": "fd8acd492f859a8bc6e739c2ca00fefe4fb0d73c7906b0a3a3512ecebf212283"
+        },
+        {
+          "kind": "source",
+          "filename": "cinderdiem7-1.0.4-code5-source.zip",
+          "url": "https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v1.0.4/cinderdiem7-1.0.4-code5-source.zip",
+          "bytes": 5051602,
+          "sha256": "e99e53f02c488ec97235a34409a6c3d1f5ef67ce3c3b28fe52ca3e97c7f53cd0"
+        }
+      ]
+    },
+    {
+      "version": "1.0.3",
+      "versionCode": 4,
+      "releasedAs": "CinderDiem7",
+      "publishedOn": "2026-12-18",
+      "channel": "stable",
+      "securityUpdate": false,
+      "status": "active",
+      "warnings": [],
+      "changelog": [
+        "Added a shared Nextcloud task list and setup help for Tasks, Find Time and Google calendars."
+      ],
+      "artifacts": [
+        {
+          "kind": "installer",
+          "filename": "cinderdiem7-1.0.3-code4.apk",
+          "url": "https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v1.0.3/cinderdiem7-1.0.3-code4.apk",
+          "bytes": 34304599,
+          "sha256": "95fd3530dc336686c0b163ce74a0ec7a2a4f99d6fe36118f3b83857f4dda7228",
+          "platform": {
+            "system": "android",
+            "minimumOs": "Android 7.1 (API 25)",
+            "architectures": [
+              "arm64-v8a",
+              "armeabi-v7a",
+              "x86",
+              "x86_64"
+            ]
+          },
+          "applicationId": "com.tinkercobble.cinderdiem7",
+          "signingCertificateSha256": "fd8acd492f859a8bc6e739c2ca00fefe4fb0d73c7906b0a3a3512ecebf212283"
+        },
+        {
+          "kind": "source",
+          "filename": "cinderdiem7-1.0.3-code4-source.zip",
+          "url": "https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v1.0.3/cinderdiem7-1.0.3-code4-source.zip",
+          "bytes": 5050215,
+          "sha256": "46c53ede9c7047cc06c6329eb09fa87a9c83fb8b7e576d4f40cfd94fcadfc655"
+        }
+      ]
+    },
+    {
+      "version": "1.0.2",
+      "versionCode": 3,
+      "releasedAs": "CinderDiem7",
+      "publishedOn": "2026-12-18",
+      "channel": "stable",
+      "securityUpdate": false,
+      "status": "active",
+      "warnings": [],
+      "changelog": [
+        "CinderDiem7 now uses CinderDiem’s charcoal-and-ember calendar icon with a small 7."
+      ],
+      "artifacts": [
+        {
+          "kind": "installer",
+          "filename": "cinderdiem7-1.0.2-code3.apk",
+          "url": "https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v1.0.2/cinderdiem7-1.0.2-code3.apk",
+          "bytes": 34288215,
+          "sha256": "e5c0dfc6e2110ce3e190845e6507ea3a4e6fe577183bacc475acea1c2e88fbb3",
+          "platform": {
+            "system": "android",
+            "minimumOs": "Android 7.1 (API 25)",
+            "architectures": [
+              "arm64-v8a",
+              "armeabi-v7a",
+              "x86",
+              "x86_64"
+            ]
+          },
+          "applicationId": "com.tinkercobble.cinderdiem7",
+          "signingCertificateSha256": "fd8acd492f859a8bc6e739c2ca00fefe4fb0d73c7906b0a3a3512ecebf212283"
+        },
+        {
+          "kind": "source",
+          "filename": "cinderdiem7-1.0.2-code3-source.zip",
+          "url": "https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v1.0.2/cinderdiem7-1.0.2-code3-source.zip",
+          "bytes": 5040497,
+          "sha256": "9d7b23681db63a42dab63095c4724c7de33bad08b70045096a75ed9fa1d85690"
+        }
+      ]
+    },
+    {
+      "version": "1.0.1",
+      "versionCode": 2,
+      "releasedAs": "CinderDiem7",
+      "publishedOn": "2026-12-18",
+      "channel": "stable",
+      "securityUpdate": false,
+      "status": "active",
+      "warnings": [],
+      "changelog": [
+        "Today opens directly to the agenda. Settings opens the app notification controls on Android 7.1."
+      ],
+      "artifacts": [
+        {
+          "kind": "installer",
+          "filename": "cinderdiem7-1.0.1-code2.apk",
+          "url": "https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v1.0.1/cinderdiem7-1.0.1-code2.apk",
+          "bytes": 34358295,
+          "sha256": "745ef607d7f20a3884bab4f7a1164b6f1aa2d13a2317606bbf7026fc9334ec5d",
+          "platform": {
+            "system": "android",
+            "minimumOs": "Android 7.1 (API 25)",
+            "architectures": [
+              "arm64-v8a",
+              "armeabi-v7a",
+              "x86",
+              "x86_64"
+            ]
+          },
+          "applicationId": "com.tinkercobble.cinderdiem7",
+          "signingCertificateSha256": "fd8acd492f859a8bc6e739c2ca00fefe4fb0d73c7906b0a3a3512ecebf212283"
+        },
+        {
+          "kind": "source",
+          "filename": "cinderdiem7-1.0.1-code2-source.zip",
+          "url": "https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v1.0.1/cinderdiem7-1.0.1-code2-source.zip",
+          "bytes": 5063568,
+          "sha256": "f6f2b4aac83934edbcb00800d7f5df8c539ac032f395f28a4fd63436c0d2c93f"
+        }
+      ]
+    },
+    {
+      "version": "1.0.0",
+      "versionCode": 1,
+      "releasedAs": "CinderDiem7",
+      "publishedOn": "2026-12-18",
+      "channel": "stable",
+      "securityUpdate": false,
+      "status": "active",
+      "warnings": [],
+      "changelog": [
+        "Collapse the tablet panels independently, read source colors from CalDAV, and switch calendar formats without a Month view crash."
+      ],
+      "artifacts": [
+        {
+          "kind": "installer",
+          "filename": "cinderdiem7-1.0.0-code1.apk",
+          "url": "https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v1.0.0/cinderdiem7-1.0.0-code1.apk",
+          "bytes": 34464990,
+          "sha256": "2c318e7806afcb53e3f6feac3bf05c9ca7dec167aeac6984214a8d2844dc148a",
+          "platform": {
+            "system": "android",
+            "minimumOs": "Android 7.1 (API 25)",
+            "architectures": [
+              "arm64-v8a",
+              "armeabi-v7a",
+              "x86",
+              "x86_64"
+            ]
+          },
+          "applicationId": "com.tinkercobble.cinderdiem7",
+          "signingCertificateSha256": "fd8acd492f859a8bc6e739c2ca00fefe4fb0d73c7906b0a3a3512ecebf212283"
+        },
+        {
+          "kind": "source",
+          "filename": "cinderdiem7-1.0.0-code1-source.zip",
+          "url": "https://github.com/TinkerCobble/HAM/releases/download/cinderdiem7-v1.0.0/cinderdiem7-1.0.0-code1-source.zip",
+          "bytes": 5064891,
+          "sha256": "249eee853ac26067996b7eaf00a00846963847e4b50930944109a7ce0d5ccc1c"
+        }
+      ]
+    }
+  ]
+}

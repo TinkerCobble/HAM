@@ -1,3 +1,7 @@
+## CinderDiem7 1.0.9 build 10 | Direct updates
+
+The Android 7.1 edition checks its signed CinderCat Apps release list. A compatible release must belong to the tablet package and use the approved signing certificate and matching versioned GitHub release. Android 7.1 requires confirmation for every install. On Android 12 or later, automatic installation also needs Android authorization. Earlier versions need one in-place upgrade. Calendar accounts and offline behavior are unchanged.
+
 ## Wall Calendar week start — CinderDiem7 1.0.8
 
 The separate Wall Calendar preference sets the first column in Month and Week. It can follow the app-wide week setting, use a fixed weekday, or follow Today. It is local to the device and does not change calendar data.

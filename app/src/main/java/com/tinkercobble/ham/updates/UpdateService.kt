@@ -16,7 +16,6 @@ import com.tinkercobble.ham.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -26,7 +25,7 @@ import javax.net.ssl.HttpsURLConnection
 
 /** Signed single-package updater; Android decides whether a self-update needs user action. */
 object UpdateService {
-    private const val MAX_MANIFEST = 16_384
+    private const val MAX_MANIFEST = 2_000_000
     private const val MAX_APK = 100L * 1024L * 1024L
     private const val APK_NAME = "ham-update.apk"
     private const val APK_MIME = "application/vnd.android.package-archive"
@@ -39,40 +38,17 @@ object UpdateService {
         }
         cleanupObsoleteDownload(context)
         try {
-            val connection = open(UpdatePolicy.FEED_URL, 8_000)
-            try {
-                when (connection.responseCode) {
-                    404 -> UpdateCheckResult(if (manual) "${BuildConfig.APP_NAME} update information is not available yet." else "")
-                    200 -> {
-                        val bytes = ByteArrayOutputStream()
-                        connection.inputStream.use { input ->
-                            val buffer = ByteArray(4096)
-                            while (true) {
-                                val count = input.read(buffer)
-                                if (count < 0) break
-                                require(bytes.size() + count <= MAX_MANIFEST) { "Update information is too large." }
-                                bytes.write(buffer, 0, count)
-                            }
-                        }
-                        val json = JSONObject(bytes.toString(Charsets.UTF_8.name()))
-                        val update = AvailableUpdate(
-                            json.getInt("versionCode"), json.getString("versionName"),
-                            json.getString("apkUrl"), json.getString("sha256"),
-                            json.getInt("minSdk"), json.optString("releaseNotes").take(240),
-                        )
-                        require(UpdatePolicy.validMetadata(json.getString("packageName"),
-                            json.getString("channel"), update.versionCode, update.versionName,
-                            update.minSdk, update.apkUrl, update.sha256) &&
-                            context.packageName == UpdatePolicy.PACKAGE) { "Invalid ${BuildConfig.APP_NAME} update information." }
-                        if (!UpdatePolicy.compatibleAndroid(update.minSdk, Build.VERSION.SDK_INT))
-                            return@withContext UpdateCheckResult(if (manual) "This update needs a newer Android version." else "")
-                        if (update.versionCode <= BuildConfig.VERSION_CODE) UpdateCheckResult("${BuildConfig.APP_NAME} is up to date.")
-                        else UpdateCheckResult("${BuildConfig.APP_NAME} ${update.versionName} is available.", update)
-                    }
-                    else -> throw IllegalStateException("Update check returned ${connection.responseCode}.")
-                }
-            } finally {
-                connection.disconnect()
+            val update = ReleaseCatalog.verify(
+                fetchMetadata(UpdatePolicy.FEED_URL, MAX_MANIFEST),
+                fetchMetadata(UpdatePolicy.FEED_URL + ".sig", 64),
+                java.time.Instant.now(),
+            )
+            if (update == null || update.versionCode <= BuildConfig.VERSION_CODE) {
+                UpdateCheckResult("${BuildConfig.APP_NAME} is up to date.")
+            } else if (!UpdatePolicy.compatibleAndroid(update.minSdk, Build.VERSION.SDK_INT)) {
+                UpdateCheckResult(if (manual) "This update needs a newer Android version." else "")
+            } else {
+                UpdateCheckResult("${BuildConfig.APP_NAME} ${update.versionName} is available.", update)
             }
         } catch (_: Exception) {
             UpdateCheckResult(if (manual) "Could not check updates. Try again." else "")
@@ -105,7 +81,7 @@ object UpdateService {
             temporary.delete()
             target.delete()
             try {
-                val connection = open(update.apkUrl, 30_000)
+                val connection = openReleaseAsset(update.apkUrl)
                 try {
                     require(connection.responseCode == 200) { "Could not download the update (${connection.responseCode})." }
                     val expected = connection.contentLengthLong
@@ -153,7 +129,7 @@ object UpdateService {
             }
         }
 
-    fun canInstall(context: Context): Boolean = Build.VERSION.SDK_INT >= 26 &&
+    fun canInstall(context: Context): Boolean = Build.VERSION.SDK_INT < 26 ||
         context.packageManager.canRequestPackageInstalls()
 
     /** Hand a checksum, package and signer verified APK to Android's self-update API. */
@@ -208,13 +184,49 @@ object UpdateService {
         }
     }
 
+    private fun fetchMetadata(url: String, limit: Int): ByteArray {
+        val connection = open(url, 8_000)
+        try {
+            require(connection.responseCode == 200)
+            return connection.inputStream.use { input ->
+                val bytes = ByteArrayOutputStream()
+                val chunk = ByteArray(4096)
+                while (true) {
+                    val count = input.read(chunk)
+                    if (count < 0) break
+                    require(count <= limit - bytes.size())
+                    bytes.write(chunk, 0, count)
+                }
+                bytes.toByteArray()
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun openReleaseAsset(url: String): HttpsURLConnection {
+        require(UpdatePolicy.validApkUrl(url))
+        val request = open(url, 30_000)
+        val location = try {
+            if (request.responseCode == 200) return request
+            require(request.responseCode == 302 || request.responseCode == 303)
+            requireNotNull(request.getHeaderField("Location"))
+        } catch (error: Exception) {
+            request.disconnect()
+            throw error
+        }
+        request.disconnect()
+        require(UpdatePolicy.allowedAssetRedirect(location))
+        return open(location, 30_000)
+    }
+
     private fun open(url: String, readTimeout: Int): HttpsURLConnection =
         (URL(url).openConnection() as HttpsURLConnection).apply {
             instanceFollowRedirects = false
             connectTimeout = 8_000
             this.readTimeout = readTimeout
             setRequestProperty("Cache-Control", "no-cache")
-            setRequestProperty("Accept", if (url.endsWith(".json")) "application/json" else APK_MIME)
+            setRequestProperty("Accept", when { url.endsWith(".json") -> "application/json"; url.endsWith(".sig") -> "*/*"; else -> APK_MIME })
         }
 
     @Suppress("DEPRECATION")
