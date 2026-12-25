@@ -1,21 +1,26 @@
 package com.tinkercobble.ham.updates
 
-import com.tinkercobble.ham.PublisherLinks
 import java.net.URI
 import java.security.MessageDigest
 
 /** Pure validation for the canonical release feed and its unit tests. */
 object UpdatePolicy {
-    const val FEED_URL = PublisherLinks.UPDATE_FEED
-    const val PACKAGE = "com.tinkercobble.ham"
-    const val CHANNEL = "ham"
+    const val FEED_URL = "https://apps.cindercat.cc/cinderdiem7/releases.json"
+    const val PACKAGE = "com.tinkercobble.cinderdiem7"
+    const val CHANNEL = "stable"
 
-    fun validApkUrl(value: String): Boolean = runCatching {
-        val uri = URI(value)
-        uri.scheme == "https" && uri.host == PublisherLinks.HOST && uri.port == -1 &&
-            uri.userInfo == null && uri.query == null && uri.fragment == null &&
-            uri.rawPath == uri.path &&
-            Regex("${PublisherLinks.APK_DIRECTORY}ham-[0-9]+(?:\\.[0-9]+){1,3}-code[0-9]+\\.apk").matches(uri.path)
+    private const val DOWNLOADS = "https://github.com/TinkerCobble/HAM/releases/download/"
+    fun validApkUrl(value: String): Boolean {
+        val match = Regex("""cinderdiem7-v([0-9]+(?:\.[0-9]+){2})/cinderdiem7-([0-9]+(?:\.[0-9]+){2})-code([1-9][0-9]*)\.apk""")
+            .matchEntire(value.removePrefix(DOWNLOADS)) ?: return false
+        return value.startsWith(DOWNLOADS) && match.groupValues[1] == match.groupValues[2]
+    }
+
+    fun allowedAssetRedirect(url: String): Boolean = runCatching {
+        val target = URI(url)
+        target.scheme == "https" && target.host == "release-assets.githubusercontent.com" &&
+            target.userInfo == null && target.port == -1 && target.fragment == null &&
+            target.rawPath.startsWith("/github-production-release-asset/")
     }.getOrDefault(false)
 
     fun validSha256(value: String): Boolean = Regex("[a-fA-F0-9]{64}").matches(value)
@@ -28,15 +33,15 @@ object UpdatePolicy {
                       versionName: String, minSdk: Int, apkUrl: String, sha256: String): Boolean =
         packageName == PACKAGE && channel == CHANNEL && versionCode > 0 &&
             versionName.matches(Regex("[0-9]+(?:\\.[0-9]+){1,3}")) &&
-            minSdk in 28..100 && validApkUrl(apkUrl) &&
-            apkUrl.substringAfterLast('/') == "ham-$versionName-code$versionCode.apk" &&
+            minSdk in 25..100 && validApkUrl(apkUrl) &&
+            apkUrl == "${DOWNLOADS}cinderdiem7-v$versionName/cinderdiem7-$versionName-code$versionCode.apk" &&
             validSha256(sha256)
 
     fun shouldOffer(versionCode: Int, installedCode: Int, dismissedThisSession: Int): Boolean =
         versionCode > installedCode && versionCode != dismissedThisSession
 
     fun compatibleAndroid(minSdk: Int, deviceSdk: Int): Boolean =
-        minSdk in 28..100 && deviceSdk >= minSdk
+        minSdk in 25..100 && deviceSdk >= minSdk
 
     fun sameSigner(installed: ByteArray?, candidate: ByteArray?): Boolean =
         installed != null && candidate != null && MessageDigest.isEqual(installed, candidate)

@@ -10,6 +10,9 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 APP = ROOT / "app/src/main"
 EXPECTED_PERMISSIONS = {
+    # Direct APK updates still require the owner's Android installation approval.
+    "android.permission.REQUEST_INSTALL_PACKAGES",
+    "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION",
     "android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE",
     "com.tinkercobble.ham.legacy.MIGRATE",
     "android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR",
@@ -68,8 +71,11 @@ def check() -> list[str]:
     ))
     policy = (APP / "java/com/tinkercobble/ham/updates/UpdatePolicy.kt").read_text(encoding="utf-8")
     if not (product_identity and 'const val UPDATE_FEED = "${PRODUCT}update.json"' in links and
-            'const val FEED_URL = PublisherLinks.UPDATE_FEED' in policy and 'const val CHANNEL = "ham"' in policy):
-        errors.append("Single-track update feed changed")
+            'const val FEED_URL = "https://apps.cindercat.cc/cinderdiem7/releases.json"' in policy and
+            'const val PACKAGE = "com.tinkercobble.cinderdiem7"' in policy and
+            'const val CHANNEL = "stable"' in policy and
+            'private const val DOWNLOADS = "https://github.com/TinkerCobble/HAM/releases/download/"' in policy):
+        errors.append("CinderDiem7 update feed or release host changed")
     if 'cz.adaptech.tesseract4android:tesseract4android:4.9.0' not in build:
         errors.append("Pinned on-device OCR dependency missing or changed")
     if 'org.mnode.ical4j:ical4j:4.4.0' not in build:
@@ -86,6 +92,11 @@ def check() -> list[str]:
                for p in (ROOT / "app/src" / flavor / "java").rglob("*.kt")}
     for path, source in sources.items():
         for match in re.finditer(r'https?://([A-Za-z0-9.-]+)', source):
+            # The tablet edition has its own feed. Restrict the new destinations to
+            # exact constants in UpdatePolicy; keep the global host set unchanged.
+            if path == APP / "java/com/tinkercobble/ham/updates/UpdatePolicy.kt" and source[match.start():].startswith(
+                    ('https://apps.cindercat.cc/cinderdiem7/releases.json\"' , 'https://github.com/TinkerCobble/HAM/releases/download/\"')):
+                continue
             if (match.group(1).lower() not in ALLOWED_HOSTS and
                     not source.startswith(XML_FEATURE_URIS, match.start())):
                 errors.append(f"New hardcoded network host in {path.relative_to(ROOT)}: {match.group(1)}")
