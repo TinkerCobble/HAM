@@ -1,3 +1,7 @@
+## Publication privacy checks
+
+Release maintainers must review public identity, history, screenshots, app data flows, documents, release notes and final packages before each publication. Run the source checks, the secret scanner and the publisher artifact review. The history scan also covers annotated tags and commit messages. Keep operational details in the private publishing workspace. This change does not alter Android behavior.
+
 ## Wall Calendar week start — CinderDiem 0.3.78
 
 The separate Wall Calendar preference sets the first column in Month and Week. It can follow the app-wide week setting, use a fixed weekday, or follow Today. It is local to the device and does not change calendar data.
