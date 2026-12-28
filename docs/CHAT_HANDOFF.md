@@ -1,3 +1,7 @@
+## Publication privacy checks
+
+Release maintainers must review public identity, history, screenshots, app data flows, documents, release notes and final packages before each publication. Run the source checks, the secret scanner and the publisher artifact review. The history scan also covers annotated tags and commit messages. Keep operational details in the private publishing workspace. This change does not alter Android behavior.
+
 ## 2026-12-25 | CinderDiem7 1.0.9 (10)
 
 The separate Direct package uses signed CinderCat release information with its own package ID. Build 9 and earlier require an in-place APK or repository update. The publisher release uses the existing signing identity. See [update policy](PRIVACY_DATA_FLOW.md) and [release notes](STATUS.md). Recovery uses the earlier tag and a higher corrective version if needed. No migration.
