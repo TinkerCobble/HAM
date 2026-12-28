@@ -1,3 +1,7 @@
+## Live artifact verification
+
+The independent publisher check tracks the current CinderDiem 0.3.84 download, corresponding source package and updater. This pin describes the TinkerCobble website, independent of the app variant in this checkout.
+
 ## Version 0.3.62 / code178
 
 Month view has a calendar picker, calendar-color highlights for all-day events, and week rows that grow to fit all visible events. A 24-event test verifies the last item remains reachable on a narrow screen.
