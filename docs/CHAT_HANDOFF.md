@@ -1,3 +1,7 @@
+## Live artifact verification
+
+The independent publisher check tracks the current CinderDiem 0.3.84 download, corresponding source package and updater. This pin describes the TinkerCobble website, independent of the app variant in this checkout.
+
 ## Publication privacy checks
 
 Release maintainers must review public identity, history, screenshots, app data flows, documents, release notes and final packages before each publication. Run the source checks, the secret scanner and the publisher artifact review. The history scan also covers annotated tags and commit messages. Keep operational details in the private publishing workspace. This change does not alter Android behavior.
