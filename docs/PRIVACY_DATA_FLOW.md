@@ -1,3 +1,7 @@
+## Schedule PDFs
+
+The Android file picker grants access only to the selected document. A temporary file in the private cache makes streamed content seekable and is unlinked after opening. PDF pages render one at a time for on-device text recognition. Review uses in-memory suggestions. The file and rendered pages are not attached or sent to the calendar. On Save, the selected calendar is checked for duplicates and selected event details follow the existing provider path. No new permission, tracking, server or SDK is required.
+
 ## Supporting documents
 
 Calendar events can contain HTTPS attachment links, document links in their notes and existing Home Assistant original-image references. Attachment URLs use the encrypted calendar cache. On request, Android opens document links in the selected viewer without receiving CinderDiem7 credentials. The existing Home Assistant connection loads original images on request. Offline mode blocks these actions.

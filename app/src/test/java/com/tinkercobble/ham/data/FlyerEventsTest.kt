@@ -56,4 +56,20 @@ class FlyerEventsTest {
         val input = words("9:07", 8, 8) + words("February 30", 10, 75) + words("March 3", 10, 120)
         assertTrue(FlyerEvents.parse(input, today).isEmpty())
     }
+    @Test fun yearHeaderCrossesJanuaryAndClockStaysIntact() {
+        val heading = words("School year 2026 - 27", 0, 0)
+        val year = FlyerEvents.schoolYear(heading)
+        assertEquals(2026, year)
+        val data = words("October 20 Art Night 6:15 PM", 0, 90) +
+            words("January 12 Orchestra", 0, 135) + words("May 9 2028 Picnic", 0, 180)
+        val rows = FlyerEvents.parse(data, today, year)
+        assertEquals(listOf(2026, 2027, 2028), rows.map { it.date.year })
+        assertEquals("Art Night 6:15 PM", rows.first().title)
+        assertTrue(rows[1].inferredYear)
+        assertFalse(rows[2].inferredYear)
+    }
+
+    @Test fun nonAcademicRangeDoesNotSupplyYear() {
+        assertEquals(null, FlyerEvents.schoolYear(words("2026-2029", 0, 0)))
+    }
 }

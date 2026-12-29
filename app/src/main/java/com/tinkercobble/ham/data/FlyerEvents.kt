@@ -51,11 +51,20 @@ internal object FlyerEvents {
         val bottom get() = words.maxOf { it.bottom }
     }
 
-    fun parse(words: List<FlyerWord>, today: LocalDate): List<FlyerEvent> {
+    /** A printed academic year applies across pages. Explicit row years always win. */
+    fun schoolYear(words: List<FlyerWord>): Int? {
+        val heading = lines(words.sortedBy { it.top }.take(36)).take(4).joinToString(" ")
+        val range = Regex("""\b(20\d{2})\s*[-–—/]\s*(20\d{2}|\d{2})\b""").find(heading) ?: return null
+        val first = range.groupValues[1].toInt()
+        val last = range.groupValues[2].toInt().let { if (it < 100) 2000 + it else it }
+        return first.takeIf { last == first + 1 }
+    }
+
+    fun parse(words: List<FlyerWord>, today: LocalDate, schoolYear: Int? = null): List<FlyerEvent> {
         val clean = words.filter { it.height > 0 && it.text.isNotBlank() }
         if (clean.isEmpty()) return emptyList()
         val height = clean.map { it.height }.sorted()[clean.size / 2].coerceAtLeast(1)
-        val anchors = clean.mapNotNull { findDate(it, clean, today, height) }.sortedBy(Anchor::top)
+        val anchors = clean.mapNotNull { findDate(it, clean, today, height, schoolYear) }.sortedBy(Anchor::top)
         if (anchors.isEmpty()) return emptyList()
         val dateLeft = anchors.minOf(Anchor::left)
         val aligned = anchors.filter { it.left <= dateLeft + height * 3 }
@@ -92,12 +101,13 @@ internal object FlyerEvents {
             val first = lines.indexOfFirst { letters.containsMatchIn(it) }
             if (first < 0) return@mapIndexedNotNull null
             val headline = lines[first].trimStart('•', '-', '|', ' ').trim()
-            val title = headline.substringBefore(":").trimEnd()
-            val notes = (listOf(headline.substringAfter(":", "").trim()) + lines.drop(first + 1))
+            val parts = headline.split(Regex(""":(?!\d)"""), limit = 2)
+            val title = parts.first().trimEnd()
+            val notes = (listOf(parts.getOrNull(1).orEmpty().trim()) + lines.drop(first + 1))
                 .filter(String::isNotBlank).joinToString(" ")
             if (title.isBlank()) return@mapIndexedNotNull null
             FlyerEvent(date.date, title, notes, date.inferredYear, date.weekdayMismatch)
-        }.distinctBy { it.date to it.title.lowercase(Locale.US) }
+        }.distinctBy { Triple(it.date, it.title.lowercase(Locale.US), it.notes) }
     }
 
     fun stackedMonths(words: List<FlyerWord>): List<FlyerWord> {
@@ -111,7 +121,7 @@ internal object FlyerEvents {
 
     private fun isMonth(word: FlyerWord) = token(word) in months
 
-    private fun findDate(word: FlyerWord, words: List<FlyerWord>, today: LocalDate, height: Int): Anchor? {
+    private fun findDate(word: FlyerWord, words: List<FlyerWord>, today: LocalDate, height: Int, schoolYear: Int?): Anchor? {
         val token = token(word)
         val numeric = numericDate.matchEntire(token)
         val month = months[token]?.value ?: numeric?.groupValues?.get(1)?.toInt() ?: return null
@@ -137,7 +147,8 @@ internal object FlyerEvents {
             sameLine(it, last) && printedYear.matches(token(it)) }.minByOrNull { it.left }
         val year = numeric?.groupValues?.get(3)?.toIntOrNull()?.let { if (it < 100) 2000 + it else it }
             ?: yearWord?.let { token(it).toInt() }
-        val dates = (year?.let(::listOf) ?: listOf(today.year, today.year + 1, today.year - 1))
+        val resolved = year ?: schoolYear?.let { if (month >= 7) it else it + 1 }
+        val dates = (resolved?.let(::listOf) ?: listOf(today.year, today.year + 1, today.year - 1))
             .mapNotNull { runCatching { LocalDate.of(it, month, day) }.getOrNull() }
         val date = dates.minByOrNull { abs(ChronoUnit.DAYS.between(today, it)) } ?: return null
         val expected = weekday?.let { weekdays[token(it)] }
@@ -151,7 +162,7 @@ internal object FlyerEvents {
         abs(a.centerY - b.centerY) * 2 <= maxOf(a.height, b.height)
 
     private fun lines(words: List<FlyerWord>): List<String> {
-        val remaining = words.filter { it.text.any(Char::isLetterOrDigit) || it.text == "&" }
+        val remaining = words.filter { it.text.any(Char::isLetterOrDigit) || it.text in setOf("&", "-", "–", "—", "/") }
             .sortedBy(FlyerWord::centerY).toMutableList()
         val result = mutableListOf<String>()
         while (remaining.isNotEmpty()) {

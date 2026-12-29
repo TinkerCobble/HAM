@@ -2,6 +2,13 @@ package com.tinkercobble.ham
 
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.AlertDialog
+import com.tinkercobble.ham.data.EventEntryTime
+import com.tinkercobble.ham.data.SchedulePdf
+import com.tinkercobble.ham.data.ScreenshotExtraction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -56,15 +63,28 @@ private data class FlyerDraft(
     val title: String,
     val notes: String,
     val weekdayMismatch: Boolean = false,
+    val page: Int? = null,
+    val inferred: Boolean = false,
+    val allDay: Boolean = true,
+    val start: String = "",
+    val end: String = "",
+    val suggested: Boolean = false,
     val selected: Boolean = false,
     val status: String? = null,
     val id: UUID = UUID.randomUUID(),
 ) {
     val day get() = runCatching { LocalDate.parse(date) }.getOrNull()
-    val ready get() = day != null && title.isNotBlank() && status == null
+    val from get() = EventEntryTime.parse(start)
+    val until get() = EventEntryTime.parse(end)
+    val validTime get() = allDay || from?.let { first -> until?.isAfter(first) } == true
+    val ready get() = day != null && title.isNotBlank() && status == null && validTime
 
-    fun matches(event: AgendaEvent) =
-        event.summary.trim().equals(title.trim(), ignoreCase = true) && event.date == day
+    fun matches(event: AgendaEvent): Boolean {
+        if (!event.summary.trim().equals(title.trim(), ignoreCase = true) || event.date != day) return false
+        if (allDay || event.allDay) return true
+        val existing = AgendaEvent.instant(event.start)?.atZone(java.time.ZoneId.systemDefault())?.toLocalTime()
+        return existing == null || existing.withSecond(0).withNano(0) == from
+    }
 }
 
 private enum class FlyerSaveOutcome(val label: String, val onCalendar: Boolean = false) {
@@ -77,7 +97,7 @@ private enum class FlyerSaveOutcome(val label: String, val onCalendar: Boolean =
 
 @Composable
 internal fun FlyerEventPage(model: HamViewModel, image: Uri, onCancel: () -> Unit,
-    onImported: (LocalDate) -> Unit) {
+    onImported: (LocalDate) -> Unit, pdf: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var preview by remember { mutableStateOf<Bitmap?>(null) }
@@ -89,9 +109,73 @@ internal fun FlyerEventPage(model: HamViewModel, image: Uri, onCancel: () -> Uni
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var inferredYear by remember { mutableStateOf(false) }
-    BackHandler(busy) {}
+    var pageCount by remember { mutableStateOf(0) }
+    var viewing by remember { mutableStateOf<Int?>(null) }
+    var scanning by remember { mutableStateOf(pdf) }
+    BackHandler(busy && !scanning) {}
+    viewing?.let { number ->
+        var sheet by remember(number) { mutableStateOf<Bitmap?>(null) }
+        var failed by remember(number) { mutableStateOf(false) }
+        LaunchedEffect(number) {
+            try {
+                sheet = SchedulePdf.preview(context, image, number)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failed = true
+            }
+        }
+        AlertDialog(onDismissRequest = { viewing = null }, title = { Text("Page $number of $pageCount") },
+            text = {
+                Column {
+                    sheet?.let { FlyerReference(it, 320.dp, reviewing = true) }
+                        ?: Text(if (failed) "Couldn’t open this page." else "Opening page…")
+                    Row {
+                        TextButton({ viewing = number - 1 }, enabled = number > 1) { Text("Previous") }
+                        TextButton({ viewing = number + 1 }, enabled = number < pageCount) { Text("Next") }
+                    }
+                }
+            }, confirmButton = { TextButton({ viewing = null }) { Text("Close") } })
+    }
 
     LaunchedEffect(image, rotation) {
+        if (pdf) {
+            busy = true
+            message = "Opening PDF…"
+            val duration = EventEntryPreferences.defaultMinutes(context)
+            try {
+                val found = SchedulePdf.read(context, image, LocalDate.now()) { page, total ->
+                    withContext(Dispatchers.Main) {
+                        pageCount = total
+                        message = "Reading page $page of $total…"
+                    }
+                }
+                rows = withContext(Dispatchers.Default) {
+                    found.map { (number, event) ->
+                        val time = ScreenshotExtraction.parse(event.title + " " + event.notes)
+                        val end = time.end ?: time.start?.let { EventEntryTime.suggestedEnd(it, duration) }
+                        FlyerDraft(event.date.toString(), event.title, event.notes, event.weekdayMismatch,
+                            page = number, inferred = event.inferredYear, allDay = time.start == null,
+                            start = time.start?.toString().orEmpty(), end = end?.toString().orEmpty(),
+                            suggested = time.start != null && time.end == null)
+                    }
+                }
+                message = if (rows.isEmpty()) "No dated rows found. View the PDF and add missing dates manually."
+                    else "Review " + (if (rows.size == 1) "1 event" else "${rows.size} events") + " before saving."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SchedulePdf.Limit) {
+                message = e.message.orEmpty()
+            } catch (_: SecurityException) {
+                message = "This PDF is locked or unavailable. Choose an unlocked copy."
+            } catch (_: Exception) {
+                message = "Couldn’t read this PDF. Try an unlocked copy from Downloads."
+            } finally {
+                busy = false
+                scanning = false
+            }
+            return@LaunchedEffect
+        }
         try {
             preview = PhotoAppointmentOcr.preview(context, image, rotation, 0)
         } catch (e: CancellationException) {
@@ -144,12 +228,12 @@ internal fun FlyerEventPage(model: HamViewModel, image: Uri, onCancel: () -> Uni
                     message = "Could not check ${source.name}. Reconnect the calendar and try again."
                     return@launch
                 }
-                val outcomes = mutableMapOf<Pair<LocalDate, String>, FlyerSaveOutcome>()
+                val outcomes = mutableMapOf<Triple<LocalDate, String, String>, FlyerSaveOutcome>()
                 var firstSaved: LocalDate? = null
                 var saved = 0
                 for (row in selected) {
                     val day = requireNotNull(row.day)
-                    val key = day to row.title.trim().lowercase(java.util.Locale.ROOT)
+                    val key = Triple(day, row.title.trim().lowercase(java.util.Locale.ROOT), if (row.allDay) "" else row.from.toString())
                     val prior = outcomes[key]
                     val outcome = when {
                         prior != null -> if (prior.onCalendar) FlyerSaveOutcome.EXISTS else prior
@@ -157,8 +241,13 @@ internal fun FlyerEventPage(model: HamViewModel, image: Uri, onCancel: () -> Uni
                         scan.events.any(row::matches) -> FlyerSaveOutcome.EXISTS
                         else -> {
                             val result = CompletableDeferred<Pair<Boolean, Boolean>>()
-                            model.create(source.id, day, row.title.trim(), description = row.notes.trim(), done = {},
-                                onResult = { accepted, confirmed, _ -> result.complete(accepted to confirmed) })
+                            val callback: (Boolean, Boolean, String) -> Unit = { accepted, confirmed, _ ->
+                                result.complete(accepted to confirmed)
+                            }
+                            if (row.allDay) model.create(source.id, day, row.title.trim(),
+                                description = row.notes.trim(), done = {}, onResult = callback)
+                            else model.createTimed(source.id, day, row.from.toString(), row.until.toString(),
+                                row.title.trim(), description = row.notes.trim(), done = {}, onResult = callback)
                             when (withTimeoutOrNull(40_000) { result.await() }) {
                                 true to true -> {
                                     saved++
@@ -195,15 +284,24 @@ internal fun FlyerEventPage(model: HamViewModel, image: Uri, onCancel: () -> Uni
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val previewHeight = (maxHeight * if (rows.isEmpty()) .48f else .36f).coerceAtMost(360.dp)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Flyer or school schedule", style = MaterialTheme.typography.headlineSmall)
+            Text(if (pdf) "PDF schedule" else "Flyer or school schedule", style = MaterialTheme.typography.headlineSmall)
+            if (scanning) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Read on this device. Nothing is saved until you choose events.")
+            }
             preview?.let { FlyerReference(it, previewHeight, reviewing = rows.isNotEmpty()) }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
-                    if (rows.isEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!pdf && rows.isEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = ::readFlyer, enabled = !busy) { Text("Read flyer") }
                         TextButton(onClick = { rotation = (rotation + 90f) % 360f }, enabled = !busy) { Text("Rotate") }
                     }
                     if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.titleSmall)
+                    if (pdf && !scanning && pageCount > 0) {
+                        TextButton({ viewing = 1 }) { Text("View PDF · $pageCount " + if (pageCount == 1) "page" else "pages") }
+                        if (rows.isNotEmpty()) Text("Tap an event to edit. Check years and times against the PDF. Grids and date ranges may need manual entries.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                     if (inferredYear) Text("Check the year on dates where the flyer leaves it out.")
                 }
                 if (rows.isNotEmpty()) {
@@ -212,8 +310,8 @@ internal fun FlyerEventPage(model: HamViewModel, image: Uri, onCancel: () -> Uni
                             Text(destination?.name ?: "Choose calendar")
                         }
                         TextButton(onClick = { rows = rows.map {
-                            if (it.ready && !it.weekdayMismatch) it.copy(selected = true) else it
-                        } }, enabled = !busy && rows.any { it.ready && !it.selected && !it.weekdayMismatch }) { Text("Select all reviewed dates") }
+                            if (it.ready && !it.inferred && !it.suggested && !it.weekdayMismatch) it.copy(selected = true) else it
+                        } }, enabled = !busy && rows.any { it.ready && !it.selected && !it.inferred && !it.suggested && !it.weekdayMismatch }) { Text(if (pdf) "Select dates without warnings" else "Select all reviewed dates") }
                     }
                     items(rows, key = { it.id.toString() }) { row ->
                         Card(Modifier.fillMaxWidth()) {
@@ -226,6 +324,17 @@ internal fun FlyerEventPage(model: HamViewModel, image: Uri, onCancel: () -> Uni
                                     }.padding(vertical = 8.dp)) {
                                         Text(row.title.ifBlank { "Untitled event" }, style = MaterialTheme.typography.titleSmall)
                                         Text(row.day?.let(::readableDate) ?: "Choose date", style = MaterialTheme.typography.bodySmall)
+                                        if (pdf) {
+                                            val time = if (row.allDay) "All day" else if (row.validTime)
+                                                EventEntryTime.display(requireNotNull(row.from)) + " – " +
+                                                    EventEntryTime.display(requireNotNull(row.until)) else "Check start and end times"
+                                            Text(time, style = MaterialTheme.typography.labelLarge)
+                                            if (row.inferred) Text("Check the year", color = MaterialTheme.colorScheme.error)
+                                            if (row.suggested && !row.allDay) Text("Suggested end time", color = MaterialTheme.colorScheme.error)
+                                            row.page?.let { number ->
+                                                TextButton({ viewing = number }) { Text("View page $number") }
+                                            }
+                                        }
                                         if (row.notes.isNotBlank() && editId != row.id) Text(row.notes)
                                         if (row.weekdayMismatch) Text("Check date: the printed weekday differs.",
                                             color = MaterialTheme.colorScheme.error)
@@ -233,7 +342,17 @@ internal fun FlyerEventPage(model: HamViewModel, image: Uri, onCancel: () -> Uni
                                     }
                                 }
                                 if (!busy && editId == row.id && row.status == null) Column(Modifier.padding(start = 12.dp)) {
-                                    EventDateField(row.date) { date -> update(row.id) { it.copy(date = date, weekdayMismatch = false) } }
+                                    EventDateField(row.date) { date -> update(row.id) { it.copy(date = date, weekdayMismatch = false, inferred = false) } }
+                                    if (pdf) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Checkbox(row.allDay, { checked -> update(row.id) { it.copy(allDay = checked, suggested = false) } })
+                                            Text("All day")
+                                        }
+                                        if (!row.allDay) {
+                                            EventTimeField(row.start, { v -> update(row.id) { it.copy(start = v) } }, "Starts")
+                                            EventTimeField(row.end, { v -> update(row.id) { it.copy(end = v, suggested = false) } }, "Ends")
+                                        }
+                                    }
                                     OutlinedTextField(row.title, { title -> update(row.id) { it.copy(title = title) } },
                                         label = { Text("Event title") }, modifier = Modifier.fillMaxWidth())
                                     OutlinedTextField(row.notes, { notes -> update(row.id) { it.copy(notes = notes) } },
@@ -254,7 +373,7 @@ internal fun FlyerEventPage(model: HamViewModel, image: Uri, onCancel: () -> Uni
                         enabled = !busy && destination != null && selected > 0) {
                         Text(if (selected == 1) "Save 1 event" else "Save $selected events")
                     }
-                    TextButton(onClick = onCancel, enabled = !busy) { Text("Back to image import") }
+                    TextButton(onClick = onCancel, enabled = !busy || scanning) { Text(if (pdf) "Cancel" else "Back to image import") }
                 }
             }
         }
