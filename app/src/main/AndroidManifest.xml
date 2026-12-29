@@ -105,6 +105,65 @@
                 <action android:name="com.tinkercobble.ham.REVIEW_CINDERFILE_SCHEDULE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- Browser links are intentionally unverified. These domains belong to the providers. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="calendar.google.com" />
+                <data android:host="www.google.com" />
+                <data android:path="/calendar/render" />
+                <data android:path="/calendar/eventedit" />
+                <data android:pathPattern="/calendar/u/.*/eventedit" />
+                <data android:pathPattern="/calendar/u/.*/render" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="outlook.live.com" />
+                <data android:host="outlook.office.com" />
+                <data android:host="outlook.office365.com" />
+                <data android:path="/calendar/deeplink/compose" />
+                <data android:path="/calendar/action/compose" />
+                <data android:pathPattern="/calendar/.*/deeplink/compose" />
+                <data android:pathPattern="/calendar/.*/action/compose" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="webcal" />
+                <data android:scheme="webcals" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/calendar" />
+                <data android:mimeType="application/ics" />
+                <data android:mimeType="application/icalendar" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="text/calendar" />
+                <data android:mimeType="application/ics" />
+                <data android:mimeType="application/icalendar" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.INSERT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="com.android.calendar" android:path="/events" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.INSERT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="vnd.android.cursor.dir/event" />
+                <data android:mimeType="vnd.android.cursor.item/event" />
+                <data android:mimeType="vnd.android.cursor.dir/vnd.google.calendar.event" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>
