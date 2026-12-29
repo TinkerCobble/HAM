@@ -1,3 +1,9 @@
+## CinderDiem 0.3.86 | Build 202
+
+- **Changes** — From 68e4712. The PDF schedule review keeps Check all, Clear all, the destination and the action in reach. Bulk selection includes suggested years and times. Verify the printed dates before saving. Invalid or processed rows stay excluded.
+- **Merge** — Off by default. Scope to the destination, normalized name, date and matching start when both rows are timed. Review distinct note additions before writing. Preserve prior notes, timing and location. Recheck the preview after a calendar change. Keep ambiguous, recurring and unsafe records untouched.
+- **Verification** — 232 unit tests and six Android tests passed, including a synthetic PDF, changing a record during confirmation and reading back the merged event. The source tag is a build input. Check the signed catalog for distribution. No schema migration. Use a higher build and the same signer for corrections.
+
 ## December 28, 2026 | Publisher verification
 
 The TinkerCobble release check tracks CinderDiem 0.3.85 build 201. Both calendar editions passed the signed Android 9 emulator upgrade and launch checks. No physical-device acceptance is claimed. Use the official feeds for version availability. Preserve per-release privacy review and never publish private records.
