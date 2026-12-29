@@ -362,6 +362,14 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
     var eventCopy by remember { mutableStateOf<EventCopyRequest?>(null) }
     var screenshotUri by remember { mutableStateOf<Uri?>(null) }
     var photoImportUri by remember { mutableStateOf<Uri?>(null) }
+    var pdfUri by remember { mutableStateOf<Uri?>(null) }
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            pdfUri = uri
+            showPage("PDF Schedule")
+        }
+    }
+    val choosePdf = { pdfPicker.launch(arrayOf("application/pdf")) }
     val screenshotPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) { photoImportUri = uri; showPage("Image Action") }
     }
@@ -633,9 +641,11 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                             if (model.loading.value && page != "Calendar" && !emptyAgenda) Text("Updating…", style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary)
                             if (model.message.value.isNotBlank() && model.message.value != "Updated from Home Assistant" &&
-                                !(page == "Calendar" && model.message.value == "Calendars updated"))
+                                !(model.message.value == "Calendars updated" && page != "Settings"))
                                 Text(model.message.value, style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (page in listOf("Calendar", "Wall Calendar", "Search") && !emptyAgenda &&
+                                model.failedCalendars.value.isNotEmpty()) RefreshStatus(model)
                             if (emptyAgenda && model.loading.value) {
                                 Text("Loading calendars…", style = MaterialTheme.typography.headlineSmall)
                             } else if (emptyAgenda) {
@@ -645,6 +655,7 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                 OutlinedButton(onClick = { photoImportUri = null; showPage("Image Action") }) {
                                     Text("Import from image")
                                 }
+                                OutlinedButton(onClick = choosePdf) { Text("Import from PDF") }
                             } else when (page) {
                                 "Today" -> TodayPage(model, ::openCalendars, ::openSetup,
                                     focusEvent = focusExistingEvent,
@@ -669,7 +680,7 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                 },
                                     eventCopy, { eventCopy = null }, onScreenshot = {
                                     photoImportUri = null; showPage("Image Action")
-                                    }, onResume = { screenshotUri = null; showPage("Screenshot") },
+                                    }, onPdf = choosePdf, onResume = { screenshotUri = null; showPage("Screenshot") },
 
                                     onAddCalendar = ::openSetup, onSaved = { date, detail, notice ->
                                         if (model.message.value == detail) model.message.value = ""
@@ -708,13 +719,14 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                     onCancel = { photoImportUri = null; goBack() },
                                     onOpenCalendar = { date -> model.calendarAnchor.value = date; photoImportUri = null;
                                         pageHistory.clear(); page = "Calendar" })
-                                "Flyer Events" -> photoImportUri?.let { image ->
-                                    FlyerEventPage(model, image, onCancel = { goBack() },
+                                "Flyer Events", "PDF Schedule" -> (if (page == "PDF Schedule") pdfUri else photoImportUri)?.let { image ->
+                                    FlyerEventPage(model, image, pdf = page == "PDF Schedule", onCancel = { pdfUri = null; goBack() },
                                         onImported = { date ->
                                             model.selectedDate.value = date
                                             model.calendarAnchor.value = date
                                             model.selectMonthDay(date)
                                             model.enterCalendar()
+                                            pdfUri = null
                                             photoImportUri = null
                                             pageHistory.clear()
                                             page = "Calendar"
@@ -722,7 +734,8 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                 }
                                 "Image Action" -> Column(Modifier.verticalScroll(rememberScrollState()),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Text("Import from image", style = MaterialTheme.typography.headlineSmall)
+                                    Text("Import events", style = MaterialTheme.typography.headlineSmall)
+                                    OutlinedButton(onClick = choosePdf) { Text("Choose PDF schedule") }
                                     Text("Use a photo or screenshot. Review extracted details before saving.")
                                     OutlinedButton(onClick = { screenshotPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
                                         Text(if (photoImportUri == null) "Choose image" else "Choose a different image")
@@ -1232,11 +1245,36 @@ private fun CalendarPage(model: HamViewModel, scroll: androidx.compose.foundatio
 }
 
 @Composable
+internal fun CalendarRefreshNotice(names: List<String>, updating: Boolean, retry: () -> Unit) {
+    if (names.isEmpty()) return
+    var details by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (updating) "Updating…" else if (names.size == 1) "1 calendar didn’t sync" else "${names.size} calendars didn’t sync",
+            modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = retry, enabled = !updating) { Text("Retry") }
+        TextButton(onClick = { details = true }) { Text("Details") }
+    }
+    if (details) AlertDialog(onDismissRequest = { details = false },
+        title = { Text("Calendar updates") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Some events may be out of date. Saved events are still available where possible.")
+                names.forEach { name ->
+                    Text(name, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { details = false }) { Text("Close") } })
+}
+
+@Composable
 private fun RefreshStatus(model: HamViewModel) {
     if (model.failedCalendars.value.isNotEmpty()) {
-        Text("Could not refresh: ${model.failedCalendars.value.keys.joinToString { id -> model.calendars.value.find { it.id == id }?.name ?: id }}",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        TextButton(onClick = model::refresh) { Text("Retry") }
+        val failures = model.failedCalendars.value
+        val names = model.calendars.value.associate { it.id to it.name }
+        CalendarRefreshNotice(failures.keys.map { names[it] ?: "Unavailable calendar" },
+            model.loading.value, model::refresh)
     } else if (model.lastSync.value != null) {
         val formatter = DateTimeFormatter.ofPattern("MMM d, h:mm a").withZone(ZoneId.systemDefault())
         Text("Updated ${formatter.format(model.lastSync.value)}", style = MaterialTheme.typography.labelSmall,
@@ -2080,7 +2118,7 @@ private fun AndroidReminderDialog(source: CalendarSource, event: AgendaEvent, cl
 @Composable
 private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggestedSlot: Pair<String, String>?,
     onSuggestionApplied: () -> Unit, copyRequest: EventCopyRequest?, onCopyConsumed: () -> Unit,
-    onScreenshot: () -> Unit, onResume: () -> Unit,
+    onScreenshot: () -> Unit, onPdf: () -> Unit, onResume: () -> Unit,
     onAddCalendar: () -> Unit, onSaved: (LocalDate, String, String) -> Unit,
     onOpenExisting: (AgendaEvent) -> Unit) {
     val context = LocalContext.current
@@ -2126,25 +2164,6 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
                 } finally { importing = false }
             }
         }
-    }
-    Column(Modifier.fillMaxSize().verticalScroll(formScroll), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Text("Quick Add", style = MaterialTheme.typography.headlineMedium)
-    TextButton(onClick = { toolsOpen = !toolsOpen }) {
-        Text(if (toolsOpen) "Hide imports and templates" else "Import or use a template")
-    }
-    if (toolsOpen) {
-    OutlinedButton(onClick = onScreenshot) { Text("Import from image") }
-    OutlinedButton(onClick = { importPicker.launch(arrayOf("*/*")) },
-        enabled = !importing && !model.loading.value) {
-        Text(if (importing) "Reading ICS file…" else "Open ICS event file")
-    }
-    if (importError.isNotBlank()) Text(importError, color = MaterialTheme.colorScheme.error)
-    if (com.tinkercobble.ham.data.ScreenshotDraftStore(LocalContext.current).load() != null)
-        TextButton(onClick = onResume) { Text("Resume image draft") }
-    }
-    Text("Create an event on a calendar you choose.", Modifier.padding(vertical = 8.dp))
-    EventDateField(model.selectedDate.value.toString()) { chosen ->
-        runCatching { LocalDate.parse(chosen) }.getOrNull()?.let { model.selectedDate.value = it }
     }
     val prefs = model.calendarPreferences.value
     // Keep the chosen ID through list refreshes; never substitute an entry with the same name.
@@ -2239,180 +2258,11 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
         if (!granted) saveFeedback = "Could not enable Android calendar editing. Allow it in ${BuildConfig.APP_NAME}'s Android app permissions."
         else saveFeedback = "Android calendar editing is allowed. Choose a writable calendar below."
     }
-    if (toolsOpen) OutlinedButton(onClick = { templatesOpen = true }, enabled = templates.isNotEmpty()) {
-        Text("Use event template (${templates.size})")
-    }
-    if (templateError.isNotBlank()) Text(templateError, color = MaterialTheme.colorScheme.error)
-    if (templatesOpen) AlertDialog(onDismissRequest = { templatesOpen = false },
-        title = { Text("Event templates") },
-        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text("Applying a template fills this form. Choose a calendar and review before creating.")
-            templates.forEach { template ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(template.name, Modifier.weight(1f), maxLines = 1,
-                        overflow = TextOverflow.Ellipsis)
-                    TextButton(onClick = {
-                        title = template.title; description = template.description
-                        venue = template.location; address = ""; allDay = template.allDay
-                        lastAllDayDateText = ""
-                        startTime = template.startTime; endTime = template.endTime
-                        repeatFrequency = template.repeat?.frequency
-                        repeatCount = template.repeat?.count?.toString() ?: "4"
-                        templatesOpen = false
-                    }) { Text("Use") }
-                    TextButton(onClick = { templatesOpen = false; deleteTemplateId = template.id }) {
-                        Text("Remove")
-                    }
-                }
-            }
-        } }, confirmButton = { TextButton(onClick = { templatesOpen = false }) { Text("Close") } })
-    deleteTemplateId?.let { id ->
-        val template = templates.firstOrNull { it.id == id }
-        AlertDialog(onDismissRequest = { deleteTemplateId = null },
-            title = { Text("Remove template?") },
-            text = { Text("Remove ${template?.name ?: "this template"} from this device? Calendar events are unchanged.") },
-            confirmButton = { Button(onClick = {
-                runCatching { templateStore.remove(id); templateStore.list() }
-                    .onSuccess { templates = it; templateError = "" }
-                    .onFailure { templateError = "Could not remove this event template." }
-                deleteTemplateId = null
-            }) { Text("Remove") } },
-            dismissButton = { TextButton(onClick = { deleteTemplateId = null }) { Text("Cancel") } })
-    }
-    imported?.getOrNull(importIndex)?.let { draft ->
-        Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (moveSource != null) "Review Android calendar move" else if (copyOrigin != null) "Review event copy" else
-                "Review ICS import · event ${importIndex + 1} of ${imported?.size ?: 0}",
-                style = MaterialTheme.typography.titleMedium)
-            if (copyOrigin != null) Text(if (moveSource != null)
-                "Original calendar: ${copyOrigin?.second}. ${BuildConfig.APP_NAME} removes the original only after Android confirms the destination copy."
-                else "Original calendar: ${copyOrigin?.second}. The original event stays there.")
-            Text("${draft.title} · ${draft.date}" +
-                if (draft.allDay) "${if (draft.endExclusive != draft.date.plusDays(1))
-                    " through ${draft.endExclusive.minusDays(1)}" else ""} · All day"
-                else " · ${draft.startText}–${draft.endText}")
-            if (draft.repeat != null) Text("Repeats: ${draft.repeat.label}")
-            if (draft.location.isNotBlank()) Text("Location: ${draft.location}")
-            if (draft.description.isNotBlank()) Text("Description: ${draft.description}")
-            Text("Calendar: ${choice?.name ?: "Choose a writable calendar"}")
-            OutlinedButton(onClick = { chooser = true }) { Text("Choose destination calendar") }
-            val seriesSupported = draft.repeat == null || choice?.provider == CalendarProviderKind.ANDROID ||
-                choice?.provider == CalendarProviderKind.CALDAV
-            val multiDaySupported = !draft.allDay || draft.endExclusive == draft.date.plusDays(1) ||
-                choice?.canCreate == true
-            if (!seriesSupported) Text("This series needs a writable Android or CalDAV/iCloud calendar.",
-                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            if (!multiDaySupported) Text("This multi-day event needs a writable calendar.",
-                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            if (draft.repeat != null && !draft.allDay)
-                Text("${BuildConfig.APP_NAME} checked that each occurrence keeps the same local time and duration in ${draft.deviceZoneId}. CalDAV/iCloud writes use a calendar time-zone definition when UTC would shift the schedule; the provider may still refuse the series.",
-                    style = MaterialTheme.typography.bodySmall)
-            Button(onClick = { confirmImport = true }, enabled = choice != null && seriesSupported &&
-                multiDaySupported && !model.loading.value) {
-                Text(if (moveSource != null) "Review move" else if (copyOrigin != null) "Review copy" else "Review import")
-            }
-            TextButton(onClick = { imported = null; importIndex = 0; confirmImport = false;
-                copyOrigin = null; moveSource = null }, enabled = !model.loading.value) {
-                Text(if (moveSource != null) "Discard move preview" else if (copyOrigin != null)
-                    "Discard copy preview" else "Discard remaining file preview") }
-        } }
-    }
-    if (confirmImport && imported?.getOrNull(importIndex) != null) {
-        val draft = imported!![importIndex]
-        val reviewed = model.selectedWritable(selectedId).takeIf { it?.id != copyOrigin?.first &&
-            (moveSource == null || it?.provider == CalendarProviderKind.ANDROID) }
-        val seriesSupported = draft.repeat == null || reviewed?.provider == CalendarProviderKind.ANDROID ||
-            reviewed?.provider == CalendarProviderKind.CALDAV
-        val multiDaySupported = !draft.allDay || draft.endExclusive == draft.date.plusDays(1) ||
-            reviewed?.canCreate == true
-        AlertDialog(onDismissRequest = { confirmImport = false },
-            title = { Text(if (moveSource != null) "Move event to another Android calendar?"
-                else if (copyOrigin != null) "Copy event to another calendar?"
-                else if (draft.repeat == null) "Import event ${importIndex + 1} of ${imported?.size ?: 0}?"
-                else if (draft.allDay) "Import all-day series?" else "Import timed series?") },
-            text = { Text("Create ${draft.title} on ${reviewed?.name ?: "an unavailable calendar"} from ${draft.date}${if (draft.allDay && draft.endExclusive != draft.date.plusDays(1)) " through ${draft.endExclusive.minusDays(1)}" else ""}${draft.repeat?.let { " · ${it.label}" } ?: ""}. ${BuildConfig.APP_NAME} applies the selected calendar's normal duplicate and write checks. Only title, date/time, supported recurrence, location and description transfer. Invitations, alarms, attachments, provider IDs and other metadata are excluded. ${if (moveSource != null) "After Android confirms the destination, ${BuildConfig.APP_NAME} removes the original from ${copyOrigin?.second}. If removal fails, both events may remain for review. " else if (copyOrigin != null) "The original event stays on ${copyOrigin?.second}. " else ""}Connected calendar accounts may sync it to other devices. Repeating events copy only this displayed occurrence.") },
-            confirmButton = { Button(onClick = {
-                val id = reviewed?.id ?: return@Button
-                confirmImport = false
-                val done = {
-                    val current = imported
-                    if (current?.getOrNull(importIndex) == draft) {
-                        importIndex += 1
-                        if (importIndex >= current.size) { imported = null; importIndex = 0;
-                            copyOrigin = null; moveSource = null }
-                    }
-                    Unit
-                }
-                val moving = moveSource
-                if (moving != null) model.moveAndroidEvent(moving, id, draft, done)
-                else if (draft.repeat != null && !draft.allDay) model.createRecurringTimed(id, draft.date,
-                    draft.startText, draft.endText, draft.title, draft.repeat,
-                    draft.description, draft.location, done, draft.deviceZoneId)
-                else if (draft.repeat != null) model.createRecurringAllDay(id, draft.date, draft.title,
-                    draft.repeat, draft.description, draft.location, done)
-                else if (draft.allDay) model.create(id, draft.date, draft.title,
-                    draft.description, draft.location, done,
-                    endExclusive = draft.endExclusive)
-                else model.createTimed(id, draft.date, draft.startText, draft.endText,
-                    draft.title, draft.description, draft.location, done)
-            }, enabled = reviewed != null && seriesSupported && multiDaySupported &&
-                !model.loading.value) {
-                Text(if (moveSource != null) "Copy, confirm, then remove original" else if (copyOrigin != null) "Create copy" else if (draft.repeat == null)
-                    "Create on selected calendar" else "Create series on selected calendar")
-            } },
-            dismissButton = { TextButton(onClick = { confirmImport = false }) { Text("Cancel") } })
-    }
-    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Event title") }, modifier = Modifier.fillMaxWidth())
-    TextButton(onClick = { scope.launch { formScroll.animateScrollTo(formScroll.maxValue) } }) {
-        Text("Review and save event")
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("All-day event")
-        Switch(checked = allDay, onCheckedChange = { allDay = it })
-    }
-    if (allDay && repeatFrequency == null) {
-        OutlinedTextField(lastAllDayDateText, { lastAllDayDateText = it },
-            label = { Text("Last day (YYYY-MM-DD; blank = start day)") },
-            singleLine = true, modifier = Modifier.fillMaxWidth())
-        Text("For a multi-day event, choose its first day above and enter the last included day here.",
-            style = MaterialTheme.typography.bodySmall)
-    }
-    TextButton(onClick = { advancedOpen = !advancedOpen }) {
-        Text(if (advancedOpen) "Hide repeat and advanced options" else "Repeat and advanced options")
-    }
     val repeatSpec = repeatFrequency?.let { frequency ->
         repeatCount.toIntOrNull()?.let { count -> runCatching { RepeatSpec(frequency, count) }.getOrNull() }
     }
     val repeatSupported = choice?.provider == CalendarProviderKind.ANDROID ||
         choice?.provider == CalendarProviderKind.CALDAV
-    if (advancedOpen) {
-        Text("Repeat", style = MaterialTheme.typography.labelMedium)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected = repeatFrequency == null, onClick = { repeatFrequency = null })
-            Text("Does not repeat")
-        }
-        RepeatFrequency.entries.forEach { frequency ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = repeatFrequency == frequency,
-                    onClick = { repeatFrequency = frequency })
-                Text(frequency.label)
-            }
-        }
-    }
-    if (repeatFrequency != null && advancedOpen) {
-        OutlinedTextField(repeatCount, { repeatCount = it }, label = { Text("Occurrences (2–52)") },
-            singleLine = true)
-        if (!repeatSupported)
-            Text("Repeating creation needs a writable Android or CalDAV/iCloud calendar.",
-                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        else if (repeatSpec == null)
-            Text("Choose 2 to 52 occurrences.", color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall)
-        else if (!allDay && choice?.provider == CalendarProviderKind.CALDAV)
-            Text("Timed CalDAV/iCloud repeats are checked across every occurrence. ${BuildConfig.APP_NAME} includes a calendar time-zone definition when needed to preserve local time; unsupported schedules are refused.",
-                style = MaterialTheme.typography.bodySmall)
-    }
     val repeatValid = repeatFrequency == null || (repeatSupported && repeatSpec != null)
     val lastAllDayDate = if (allDay && repeatFrequency == null && lastAllDayDateText.isNotBlank())
         runCatching { LocalDate.parse(lastAllDayDateText) }.getOrNull() else model.selectedDate.value
@@ -2423,10 +2273,6 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
     val multiDay = allDay && repeatFrequency == null &&
         lastAllDayDate != null && lastAllDayDate.isAfter(model.selectedDate.value)
     val multiDaySupported = !multiDay || choice?.canCreate == true
-    if (!allDayRangeValid) Text("Choose a last day on or after the first day.",
-        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-    else if (!multiDaySupported) Text("Multi-day creation needs a writable calendar.",
-        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     val normalizedStart = com.tinkercobble.ham.data.EventEntryTime.parse(startTime)?.toString().orEmpty()
     val normalizedEnd = com.tinkercobble.ham.data.EventEntryTime.parse(endTime)?.toString().orEmpty()
     LaunchedEffect(title, selectedId, model.selectedDate.value, normalizedStart, normalizedEnd) {
@@ -2436,221 +2282,434 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
         model.selectedDate.value, normalizedStart, normalizedEnd) }.isSuccess
     val detailsValid = runCatching { com.tinkercobble.ham.data.EventDraftDetails.of(
         description, location) }.isSuccess
-    OutlinedButton(onClick = { templateName = title.trim().take(80); saveTemplateOpen = true },
-        enabled = title.isNotBlank() && title.length <= 200 && timedValid && detailsValid &&
-            (repeatFrequency == null || repeatSpec != null) && !multiDay) {
-        Text("Save form as template")
-    }
-    if (saveTemplateOpen) AlertDialog(onDismissRequest = { saveTemplateOpen = false },
-        title = { Text("Save event template") },
-        text = { Column {
-            OutlinedTextField(templateName, { if (it.length <= 80) templateName = it },
-                label = { Text("Template name") }, singleLine = true)
-            Text("The date and calendar are never saved. Applying this template does not create an event.",
-                style = MaterialTheme.typography.bodySmall)
-        } },
-        confirmButton = { Button(onClick = {
-            runCatching {
-                templateStore.save(EventTemplate(UUID.randomUUID().toString(), templateName,
-                    title, description, location, allDay, startTime, endTime, repeatSpec))
-                templateStore.list()
-            }.onSuccess { templates = it; templateError = ""; saveTemplateOpen = false }
-                .onFailure { templateError = "Could not save this protected event template." }
-        }, enabled = templateName.isNotBlank() && templates.size < 20) { Text("Save") } },
-        dismissButton = { TextButton(onClick = { saveTemplateOpen = false }) { Text("Cancel") } })
-    if (!allDay) {
-        EventTimeField(startTime, { value ->
-            startTime = value
-            if (suggestedEnd) {
-                endTime = com.tinkercobble.ham.data.EventEntryTime.parse(value)?.let {
-                    com.tinkercobble.ham.data.EventEntryTime.suggestedEnd(it, defaultMinutes)
-                }?.toString().orEmpty()
-            }
-        }, "Starts", Modifier.fillMaxWidth())
-        EventTimeField(endTime, { endTime = it; suggestedEnd = false },
-            if (suggestedEnd) "Ends (suggested: $defaultMinutes min)" else "Ends", Modifier.fillMaxWidth())
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf(15, 30, 60, 120).forEach { minutes ->
-                TextButton(onClick = {
-                    endTime = com.tinkercobble.ham.data.EventEntryTime.parse(startTime)?.let {
-                        com.tinkercobble.ham.data.EventEntryTime.suggestedEnd(it, minutes)
-                    }?.toString().orEmpty()
-                    suggestedEnd = endTime.isNotBlank()
-                }) { Text(if (minutes == 60) "1 hour" else if (minutes == 120) "2 hours" else "$minutes min") }
+    val writable = model.calendars.value.any { it.canCreate }
+    val manual = imported == null && copyRequest == null
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (manual) "New event" else "Review event", Modifier.weight(1f),
+                style = MaterialTheme.typography.headlineSmall)
+            if (manual) Button(onClick = { saveFeedback = ""; existingEvent = null; confirm = true },
+                enabled = title.isNotBlank() && timedValid && repeatValid && detailsValid &&
+                    allDayRangeValid && multiDaySupported && choice != null && !saving && !importing) {
+                Text("Review")
             }
         }
-        if (advancedOpen) TextButton(onClick = {
-            defaultMinutes = listOf(15, 30, 60, 120).let { options ->
-                options[(options.indexOf(defaultMinutes) + 1) % options.size]
-            }
-            EventEntryPreferences.setDefaultMinutes(context, defaultMinutes)
-        }) { Text("Default duration for new events: $defaultMinutes min · Change") }
-        if (!timedValid) Text("Choose valid times with the end later on the same day. Times during a daylight-saving change are unavailable.",
-            color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-    }
-    TextButton(onClick = { locationOpen = !locationOpen }) {
-        Text(if (locationOpen) "Hide location" else if (location.isBlank()) "Add location (optional)" else "Edit location")
-    }
-    if (locationOpen) {
-        OutlinedTextField(value = venue,
-            onValueChange = { if (it.length <= 8_192) venue = it },
-            label = { Text("Venue (optional)") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = address,
-            onValueChange = { if (it.length <= 8_192) address = it },
-            label = { Text("Street address (optional)") }, modifier = Modifier.fillMaxWidth())
-        AddressCheck(address, model.offline.value, onMatch = { address = it })
-    }
-    TextButton(onClick = { descriptionOpen = !descriptionOpen }) {
-        Text(if (descriptionOpen) "Hide description" else if (description.isBlank()) "Add description (optional)" else "Edit description")
-    }
-    if (descriptionOpen) OutlinedTextField(value = description,
-        onValueChange = { if (it.length <= 65_536) description = it },
-        label = { Text("Description (optional)") }, modifier = Modifier.fillMaxWidth())
-    Spacer(Modifier.height(8.dp))
-    if (saving) Row(verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CircularProgressIndicator(Modifier.width(20.dp).height(20.dp), strokeWidth = 2.dp)
-        Text("Saving event…")
-    }
-    if (saveFeedback.isNotBlank()) Text(saveFeedback,
-        color = if (saveFeedback.startsWith("Could not")) MaterialTheme.colorScheme.error
-            else MaterialTheme.colorScheme.onSurface)
-    existingEvent?.let { event ->
-        Button(onClick = { onOpenExisting(event) }) { Text("Show existing event on its calendar") }
-    }
-    if (model.calendars.value.none { it.canCreate }) {
-        val androidEditingNeeded = model.androidEnabled.value &&
-            model.androidPermissionGranted.value && !model.androidWritePermissionGranted.value
-        Text(if (androidEditingNeeded)
-            "Android calendar editing is off. Allow it to use calendars that permit event creation."
-            else "No writable calendars connected. Connect one before saving an event.",
-            color = MaterialTheme.colorScheme.error)
-        if (androidEditingNeeded) {
-            Button(onClick = { androidWritePermission.launch(Manifest.permission.WRITE_CALENDAR) }) {
-                Text("Allow Android calendar editing")
-            }
-            if (permissionSettingsNeeded) OutlinedButton(onClick = {
-                context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:${context.packageName}")))
-            }) { Text("Open ${BuildConfig.APP_NAME} app permissions") }
-        }
-        Button(onClick = onAddCalendar) { Text("+ Add Calendar") }
-    }
-    else {
-        if (selectedId != null && choice == null)
-            Text("The selected calendar is unavailable or read-only. Choose another calendar.", color = MaterialTheme.colorScheme.error)
-        Text("Selected calendar", style = MaterialTheme.typography.labelMedium)
-        Text(choice?.name ?: "Choose a calendar", style = MaterialTheme.typography.titleMedium)
-        if (choice != null) {
-            Text("Source: ${choice.displaySource}", style = MaterialTheme.typography.bodySmall)
-            Text(choice.id, style = MaterialTheme.typography.bodySmall)
-        }
-        OutlinedButton(onClick = { chooser = true }) { Text(if (choice == null) "Choose calendar" else "Change calendar") }
-        if (choice?.provider == CalendarProviderKind.ANDROID && !allDay && title.isNotBlank() && timedValid) {
-            OutlinedButton(onClick = {
-                val id = choice.id
-                val date = model.selectedDate.value
-                val start = normalizedStart
-                val end = normalizedEnd
-                val submittedTitle = title
-                checkingExisting = true
-                scope.launch {
-                    try {
-                        existingEvent = model.findExistingAndroidTimed(id, date, start, end, submittedTitle)
-                        saveFeedback = if (existingEvent != null)
-                            "An event with this title and time is already on the selected calendar. Open it below."
-                        else "No exact event match was found on the selected calendar."
-                    } catch (_: Exception) {
-                        saveFeedback = "Could not check this calendar right now. No event was changed."
-                    } finally { checkingExisting = false }
-                }
-            }, enabled = !checkingExisting && !saving) {
-                Text(if (checkingExisting) "Checking calendar…" else "Check for existing event")
-            }
-        }
-        Button(onClick = { saveFeedback = ""; existingEvent = null; confirm = true }, enabled = title.isNotBlank() && timedValid &&
-            repeatValid && detailsValid && allDayRangeValid && multiDaySupported &&
-            choice != null && !saving) {
-            Text("Review & Save Event")
-        }
-        if (confirm) {
-            val reviewed = model.selectedWritable(selectedId)
-            AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Create event?") },
-                text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("${title.trim()} · ${model.selectedDate.value}" +
-                        if (allDay) "${if (multiDay) " through $lastAllDayDate" else ""} · All day"
-                        else " · $normalizedStart–$normalizedEnd")
-                    if (repeatSpec != null) Text(repeatSpec.label)
-                    if (location.isNotBlank()) Text("Location: ${location.trim()}")
-                    if (description.isNotBlank()) Text("Description: ${description.trim()}")
-                    Text(reviewed?.name ?: "Calendar unavailable")
-                    Text(reviewed?.id ?: "Choose another calendar", style = MaterialTheme.typography.bodySmall)
-                    if (reviewed?.provider == CalendarProviderKind.CALDAV ||
-                        reviewed?.provider == CalendarProviderKind.HOME_ASSISTANT)
-                        Text(if (model.offline.value)
-                            "Offline is on. ${BuildConfig.APP_NAME} will save this change encrypted on your device and send it after you turn Offline off. Review pending changes in Settings."
-                        else "${BuildConfig.APP_NAME} will save this change encrypted on your device and try to send it directly to this calendar server. If unavailable, review pending changes in Settings.",
-                            style = MaterialTheme.typography.bodySmall)
-                } },
-                confirmButton = { Button(onClick = {
-                    if (saving) return@Button
-                    val id = reviewed?.id ?: return@Button
-                    val submittedDate = model.selectedDate.value
-                    val submittedTitle = title
-                    val submittedStart = normalizedStart
-                    val submittedEnd = normalizedEnd
-                    saving = true
-                    confirm = false
-                    saveFeedback = ""
-                    val report: (Boolean, Boolean, String) -> Unit = { accepted, confirmed, detail ->
-                        saving = false
-                        if (accepted) {
-                            existingEvent = null
-                            val draftCleared = runCatching { quickDraftStore.clear() }.isSuccess
-                            title = ""; description = ""; venue = ""; address = ""
-                            lastAllDayDateText = ""
-                            val notice = if (confirmed) "Event created." else detail.ifBlank {
-                                "Event saved on this device. Calendar confirmation is pending."
-                            }
-                            if (scope.isActive) onSaved(submittedDate, detail, notice +
-                                if (draftCleared) "" else " The draft could not be cleared and may reappear.")
-                        } else {
-                            saveFeedback = "Could not save: $detail. Review the calendar and try again."
-                            if (!allDay && repeatSpec == null && reviewed?.provider == CalendarProviderKind.ANDROID &&
-                                (detail.contains("already appears on that calendar") ||
-                                    detail.contains("already exists on that calendar"))) {
-                                scope.launch {
-                                    val match = runCatching {
-                                        model.findExistingAndroidTimed(id, submittedDate,
-                                            submittedStart, submittedEnd, submittedTitle)
-                                    }.getOrNull()
-                                    if (match != null) {
-                                        existingEvent = match
-                                        saveFeedback = "An event with this title and time is already on the selected calendar. No second event was created. Open the existing event below."
-                                    }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(formScroll),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (manual) {
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Event title") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)) {
+                        QuickAddRow("Calendar", if (writable) choice?.name ?: "Choose calendar" else "Add calendar") {
+                            if (writable) chooser = true else onAddCalendar()
+                        }
+                        androidx.compose.material3.HorizontalDivider()
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("All day", Modifier.weight(1f))
+                            Switch(checked = allDay, onCheckedChange = { allDay = it })
+                        }
+                        val first = model.selectedDate.value
+                        QuickAddDate(if (multiDay) "First day" else "Date", first) { day ->
+                            model.selectedDate.value = day
+                        }
+                        if (allDay && repeatFrequency == null) {
+                            if (lastAllDayDateText.isBlank()) {
+                                TextButton(onClick = {
+                                    pickQuickDate(context, first, first) { lastAllDayDateText = it.toString() }
+                                }) {
+                                    Text("+ End date")
                                 }
+                            } else {
+                                QuickAddDate("Last day", lastAllDayDate ?: first, first) { lastAllDayDateText = it.toString() }
+                                TextButton(onClick = { lastAllDayDateText = "" }) { Text("Remove end date") }
                             }
                         }
                     }
-                    if (repeatSpec != null && allDay) model.createRecurringAllDay(id,
-                        model.selectedDate.value, title, repeatSpec, description, location, {}, report)
-                    else if (repeatSpec != null) model.createRecurringTimed(id,
-                        model.selectedDate.value, normalizedStart, normalizedEnd, title, repeatSpec,
-                        description, location, {}, onResult = report)
-                    else if (allDay) model.create(id, model.selectedDate.value, title,
-                        description, location, {},
-                        endExclusive = checkNotNull(allDayEndExclusive), onResult = report)
-                    else model.createTimed(id, model.selectedDate.value, normalizedStart, normalizedEnd, title,
-                        description, location, {}, report)
-                }, enabled = reviewed != null && timedValid && repeatValid && detailsValid &&
-                    allDayRangeValid && multiDaySupported && !saving) {
-                    Text(if (model.offline.value && (reviewed?.provider == CalendarProviderKind.CALDAV ||
-                        reviewed?.provider == CalendarProviderKind.HOME_ASSISTANT)) "Save on device" else
-                        if (reviewed?.provider == CalendarProviderKind.CALDAV ||
-                            reviewed?.provider == CalendarProviderKind.HOME_ASSISTANT) "Save and sync" else "Create")
+                }
+            if (!allDayRangeValid) Text("Choose a last day on or after the first day.",
+                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            else if (!multiDaySupported) Text("Multi-day creation needs a writable calendar.",
+                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            if (manual) {
+            if (!allDay) {
+                EventTimeField(startTime, { value ->
+                    startTime = value
+                    if (suggestedEnd) {
+                        endTime = com.tinkercobble.ham.data.EventEntryTime.parse(value)?.let {
+                            com.tinkercobble.ham.data.EventEntryTime.suggestedEnd(it, defaultMinutes)
+                        }?.toString().orEmpty()
+                    }
+                }, "Starts", Modifier.fillMaxWidth())
+                EventTimeField(endTime, { endTime = it; suggestedEnd = false },
+                    if (suggestedEnd) "Ends (suggested: $defaultMinutes min)" else "Ends", Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(15, 30, 60, 120).forEach { minutes ->
+                        TextButton(onClick = {
+                            endTime = com.tinkercobble.ham.data.EventEntryTime.parse(startTime)?.let {
+                                com.tinkercobble.ham.data.EventEntryTime.suggestedEnd(it, minutes)
+                            }?.toString().orEmpty()
+                            suggestedEnd = endTime.isNotBlank()
+                        }) { Text(if (minutes == 60) "1 hour" else if (minutes == 120) "2 hours" else "$minutes min") }
+                    }
+                }
+                if (advancedOpen) TextButton(onClick = {
+                    defaultMinutes = listOf(15, 30, 60, 120).let { options ->
+                        options[(options.indexOf(defaultMinutes) + 1) % options.size]
+                    }
+                    EventEntryPreferences.setDefaultMinutes(context, defaultMinutes)
+                }) { Text("Default duration for new events: $defaultMinutes min · Change") }
+                if (!timedValid) Text("Choose valid times with the end later on the same day. Times during a daylight-saving change are unavailable.",
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            }
+            if (importError.isNotBlank()) Text(importError, color = MaterialTheme.colorScheme.error)
+            if (manual) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Import", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = onPdf) { Text("PDF") }
+                    OutlinedButton(onClick = onScreenshot) { Text("Photo") }
+                    TextButton(onClick = { toolsOpen = !toolsOpen }) { Text(if (toolsOpen) "Close" else "More ▾") }
+                }
+                if (toolsOpen) {
+                    OutlinedButton(onClick = { importPicker.launch(arrayOf("*/*")) },
+                        enabled = !importing && !model.loading.value) {
+                        Text(if (importing) "Reading ICS file…" else "Open ICS event file")
+                    }
+                    if (com.tinkercobble.ham.data.ScreenshotDraftStore(LocalContext.current).load() != null)
+                        TextButton(onClick = onResume) { Text("Resume image draft") }
+                    if (templates.isNotEmpty()) OutlinedButton(onClick = { templatesOpen = true }) {
+                        Text("Use event template (${templates.size})")
+                    }
+                    OutlinedButton(onClick = { templateName = title.trim().take(80); saveTemplateOpen = true },
+                        enabled = title.isNotBlank() && title.length <= 200 && timedValid && detailsValid &&
+                            (repeatFrequency == null || repeatSpec != null) && !multiDay) {
+                        Text("Save form as template")
+                    }
+                }
+            }
+            if (templateError.isNotBlank()) Text(templateError, color = MaterialTheme.colorScheme.error)
+            if (templatesOpen) AlertDialog(onDismissRequest = { templatesOpen = false },
+                title = { Text("Event templates") },
+                text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Applying a template fills this form. Choose a calendar and review before creating.")
+                    templates.forEach { template ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(template.name, Modifier.weight(1f), maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
+                            TextButton(onClick = {
+                                title = template.title; description = template.description
+                                venue = template.location; address = ""; allDay = template.allDay
+                                lastAllDayDateText = ""
+                                startTime = template.startTime; endTime = template.endTime
+                                repeatFrequency = template.repeat?.frequency
+                                repeatCount = template.repeat?.count?.toString() ?: "4"
+                                templatesOpen = false
+                            }) { Text("Use") }
+                            TextButton(onClick = { templatesOpen = false; deleteTemplateId = template.id }) {
+                                Text("Remove")
+                            }
+                        }
+                    }
+                } }, confirmButton = { TextButton(onClick = { templatesOpen = false }) { Text("Close") } })
+            deleteTemplateId?.let { id ->
+                val template = templates.firstOrNull { it.id == id }
+                AlertDialog(onDismissRequest = { deleteTemplateId = null },
+                    title = { Text("Remove template?") },
+                    text = { Text("Remove ${template?.name ?: "this template"} from this device? Calendar events are unchanged.") },
+                    confirmButton = { Button(onClick = {
+                        runCatching { templateStore.remove(id); templateStore.list() }
+                            .onSuccess { templates = it; templateError = "" }
+                            .onFailure { templateError = "Could not remove this event template." }
+                        deleteTemplateId = null
+                    }) { Text("Remove") } },
+                    dismissButton = { TextButton(onClick = { deleteTemplateId = null }) { Text("Cancel") } })
+            }
+            imported?.getOrNull(importIndex)?.let { draft ->
+                Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(if (moveSource != null) "Review Android calendar move" else if (copyOrigin != null) "Review event copy" else
+                        "Review ICS import · event ${importIndex + 1} of ${imported?.size ?: 0}",
+                        style = MaterialTheme.typography.titleMedium)
+                    if (copyOrigin != null) Text(if (moveSource != null)
+                        "Original calendar: ${copyOrigin?.second}. ${BuildConfig.APP_NAME} removes the original only after Android confirms the destination copy."
+                        else "Original calendar: ${copyOrigin?.second}. The original event stays there.")
+                    Text("${draft.title} · ${draft.date}" +
+                        if (draft.allDay) "${if (draft.endExclusive != draft.date.plusDays(1))
+                            " through ${draft.endExclusive.minusDays(1)}" else ""} · All day"
+                        else " · ${draft.startText}–${draft.endText}")
+                    if (draft.repeat != null) Text("Repeats: ${draft.repeat.label}")
+                    if (draft.location.isNotBlank()) Text("Location: ${draft.location}")
+                    if (draft.description.isNotBlank()) Text("Description: ${draft.description}")
+                    Text("Calendar: ${choice?.name ?: "Choose a writable calendar"}")
+                    OutlinedButton(onClick = { chooser = true }) { Text("Choose destination calendar") }
+                    val seriesSupported = draft.repeat == null || choice?.provider == CalendarProviderKind.ANDROID ||
+                        choice?.provider == CalendarProviderKind.CALDAV
+                    val multiDaySupported = !draft.allDay || draft.endExclusive == draft.date.plusDays(1) ||
+                        choice?.canCreate == true
+                    if (!seriesSupported) Text("This series needs a writable Android or CalDAV/iCloud calendar.",
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    if (!multiDaySupported) Text("This multi-day event needs a writable calendar.",
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    if (draft.repeat != null && !draft.allDay)
+                        Text("${BuildConfig.APP_NAME} checked that each occurrence keeps the same local time and duration in ${draft.deviceZoneId}. CalDAV/iCloud writes use a calendar time-zone definition when UTC would shift the schedule; the provider may still refuse the series.",
+                            style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = { confirmImport = true }, enabled = choice != null && seriesSupported &&
+                        multiDaySupported && !model.loading.value) {
+                        Text(if (moveSource != null) "Review move" else if (copyOrigin != null) "Review copy" else "Review import")
+                    }
+                    TextButton(onClick = { imported = null; importIndex = 0; confirmImport = false;
+                        copyOrigin = null; moveSource = null }, enabled = !model.loading.value) {
+                        Text(if (moveSource != null) "Discard move preview" else if (copyOrigin != null)
+                            "Discard copy preview" else "Discard remaining file preview") }
+                } }
+            }
+            if (confirmImport && imported?.getOrNull(importIndex) != null) {
+                val draft = imported!![importIndex]
+                val reviewed = model.selectedWritable(selectedId).takeIf { it?.id != copyOrigin?.first &&
+                    (moveSource == null || it?.provider == CalendarProviderKind.ANDROID) }
+                val seriesSupported = draft.repeat == null || reviewed?.provider == CalendarProviderKind.ANDROID ||
+                    reviewed?.provider == CalendarProviderKind.CALDAV
+                val multiDaySupported = !draft.allDay || draft.endExclusive == draft.date.plusDays(1) ||
+                    reviewed?.canCreate == true
+                AlertDialog(onDismissRequest = { confirmImport = false },
+                    title = { Text(if (moveSource != null) "Move event to another Android calendar?"
+                        else if (copyOrigin != null) "Copy event to another calendar?"
+                        else if (draft.repeat == null) "Import event ${importIndex + 1} of ${imported?.size ?: 0}?"
+                        else if (draft.allDay) "Import all-day series?" else "Import timed series?") },
+                    text = { Text("Create ${draft.title} on ${reviewed?.name ?: "an unavailable calendar"} from ${draft.date}${if (draft.allDay && draft.endExclusive != draft.date.plusDays(1)) " through ${draft.endExclusive.minusDays(1)}" else ""}${draft.repeat?.let { " · ${it.label}" } ?: ""}. ${BuildConfig.APP_NAME} applies the selected calendar's normal duplicate and write checks. Only title, date/time, supported recurrence, location and description transfer. Invitations, alarms, attachments, provider IDs and other metadata are excluded. ${if (moveSource != null) "After Android confirms the destination, ${BuildConfig.APP_NAME} removes the original from ${copyOrigin?.second}. If removal fails, both events may remain for review. " else if (copyOrigin != null) "The original event stays on ${copyOrigin?.second}. " else ""}Connected calendar accounts may sync it to other devices. Repeating events copy only this displayed occurrence.") },
+                    confirmButton = { Button(onClick = {
+                        val id = reviewed?.id ?: return@Button
+                        confirmImport = false
+                        val done = {
+                            val current = imported
+                            if (current?.getOrNull(importIndex) == draft) {
+                                importIndex += 1
+                                if (importIndex >= current.size) { imported = null; importIndex = 0;
+                                    copyOrigin = null; moveSource = null }
+                            }
+                            Unit
+                        }
+                        val moving = moveSource
+                        if (moving != null) model.moveAndroidEvent(moving, id, draft, done)
+                        else if (draft.repeat != null && !draft.allDay) model.createRecurringTimed(id, draft.date,
+                            draft.startText, draft.endText, draft.title, draft.repeat,
+                            draft.description, draft.location, done, draft.deviceZoneId)
+                        else if (draft.repeat != null) model.createRecurringAllDay(id, draft.date, draft.title,
+                            draft.repeat, draft.description, draft.location, done)
+                        else if (draft.allDay) model.create(id, draft.date, draft.title,
+                            draft.description, draft.location, done,
+                            endExclusive = draft.endExclusive)
+                        else model.createTimed(id, draft.date, draft.startText, draft.endText,
+                            draft.title, draft.description, draft.location, done)
+                    }, enabled = reviewed != null && seriesSupported && multiDaySupported &&
+                        !model.loading.value) {
+                        Text(if (moveSource != null) "Copy, confirm, then remove original" else if (copyOrigin != null) "Create copy" else if (draft.repeat == null)
+                            "Create on selected calendar" else "Create series on selected calendar")
+                    } },
+                    dismissButton = { TextButton(onClick = { confirmImport = false }) { Text("Cancel") } })
+            }
+            if (saveTemplateOpen) AlertDialog(onDismissRequest = { saveTemplateOpen = false },
+                title = { Text("Save event template") },
+                text = { Column {
+                    OutlinedTextField(templateName, { if (it.length <= 80) templateName = it },
+                        label = { Text("Template name") }, singleLine = true)
+                    Text("The date and calendar are never saved. Applying this template does not create an event.",
+                        style = MaterialTheme.typography.bodySmall)
                 } },
-                dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
-        }
+                confirmButton = { Button(onClick = {
+                    runCatching {
+                        templateStore.save(EventTemplate(UUID.randomUUID().toString(), templateName,
+                            title, description, location, allDay, startTime, endTime, repeatSpec))
+                        templateStore.list()
+                    }.onSuccess { templates = it; templateError = ""; saveTemplateOpen = false }
+                        .onFailure { templateError = "Could not save this protected event template." }
+                }, enabled = templateName.isNotBlank() && templates.size < 20) { Text("Save") } },
+                dismissButton = { TextButton(onClick = { saveTemplateOpen = false }) { Text("Cancel") } })
+            if (manual) {
+            QuickAddRow("Repeat", if (advancedOpen) "Close" else repeatSpec?.label ?: "Never") { advancedOpen = !advancedOpen }
+            if (advancedOpen) {
+                Text("Repeat", style = MaterialTheme.typography.labelMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = repeatFrequency == null, onClick = { repeatFrequency = null })
+                    Text("Does not repeat")
+                }
+                RepeatFrequency.entries.forEach { frequency ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = repeatFrequency == frequency,
+                            onClick = { repeatFrequency = frequency })
+                        Text(frequency.label)
+                    }
+                }
+            }
+            if (repeatFrequency != null && advancedOpen) {
+                OutlinedTextField(repeatCount, { repeatCount = it }, label = { Text("Occurrences (2–52)") },
+                    singleLine = true)
+                if (!repeatSupported)
+                    Text("Repeating creation needs a writable Android or CalDAV/iCloud calendar.",
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                else if (repeatSpec == null)
+                    Text("Choose 2 to 52 occurrences.", color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall)
+                else if (!allDay && choice?.provider == CalendarProviderKind.CALDAV)
+                    Text("Timed CalDAV/iCloud repeats are checked across every occurrence. ${BuildConfig.APP_NAME} includes a calendar time-zone definition when needed to preserve local time; unsupported schedules are refused.",
+                        style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = { locationOpen = !locationOpen }) {
+                Text(if (locationOpen) "Hide location" else if (location.isBlank()) "+ Location" else location, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (locationOpen) {
+                OutlinedTextField(value = venue,
+                    onValueChange = { if (it.length <= 8_192) venue = it },
+                    label = { Text("Venue (optional)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = address,
+                    onValueChange = { if (it.length <= 8_192) address = it },
+                    label = { Text("Street address (optional)") }, modifier = Modifier.fillMaxWidth())
+                AddressCheck(address, model.offline.value, onMatch = { address = it })
+            }
+            TextButton(onClick = { descriptionOpen = !descriptionOpen }) {
+                Text(if (descriptionOpen) "Hide notes" else if (description.isBlank()) "+ Notes" else "Edit notes")
+            }
+            if (descriptionOpen) OutlinedTextField(value = description,
+                onValueChange = { if (it.length <= 65_536) description = it },
+                label = { Text("Description (optional)") }, modifier = Modifier.fillMaxWidth())
+            }
+            Spacer(Modifier.height(8.dp))
+            if (saving) Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CircularProgressIndicator(Modifier.width(20.dp).height(20.dp), strokeWidth = 2.dp)
+                Text("Saving event…")
+            }
+            if (saveFeedback.isNotBlank()) Text(saveFeedback,
+                color = if (saveFeedback.startsWith("Could not")) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurface)
+            existingEvent?.let { event ->
+                Button(onClick = { onOpenExisting(event) }) { Text("Show existing event on its calendar") }
+            }
+            if (model.calendars.value.none { it.canCreate }) {
+                val androidEditingNeeded = model.androidEnabled.value &&
+                    model.androidPermissionGranted.value && !model.androidWritePermissionGranted.value
+                Text(if (androidEditingNeeded)
+                    "Android calendar editing is off. Allow it to use calendars that permit event creation."
+                    else "No writable calendars connected. Connect one before saving an event.",
+                    color = MaterialTheme.colorScheme.error)
+                if (androidEditingNeeded) {
+                    Button(onClick = { androidWritePermission.launch(Manifest.permission.WRITE_CALENDAR) }) {
+                        Text("Allow Android calendar editing")
+                    }
+                    if (permissionSettingsNeeded) OutlinedButton(onClick = {
+                        context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:${context.packageName}")))
+                    }) { Text("Open ${BuildConfig.APP_NAME} app permissions") }
+                }
+                Button(onClick = onAddCalendar) { Text("+ Add Calendar") }
+            }
+            else {
+                if (selectedId != null && choice == null)
+                    Text("The selected calendar is unavailable or read-only. Choose another calendar.", color = MaterialTheme.colorScheme.error)
+                if (choice?.provider == CalendarProviderKind.ANDROID && !allDay && title.isNotBlank() && timedValid) {
+                    OutlinedButton(onClick = {
+                        val id = choice.id
+                        val date = model.selectedDate.value
+                        val start = normalizedStart
+                        val end = normalizedEnd
+                        val submittedTitle = title
+                        checkingExisting = true
+                        scope.launch {
+                            try {
+                                existingEvent = model.findExistingAndroidTimed(id, date, start, end, submittedTitle)
+                                saveFeedback = if (existingEvent != null)
+                                    "An event with this title and time is already on the selected calendar. Open it below."
+                                else "No exact event match was found on the selected calendar."
+                            } catch (_: Exception) {
+                                saveFeedback = "Could not check this calendar right now. No event was changed."
+                            } finally { checkingExisting = false }
+                        }
+                    }, enabled = !checkingExisting && !saving) {
+                        Text(if (checkingExisting) "Checking calendar…" else "Check for existing event")
+                    }
+                }
+                if (confirm) {
+                    val reviewed = model.selectedWritable(selectedId)
+                    AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Create event?") },
+                        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                            Text("${title.trim()} · ${model.selectedDate.value}" +
+                                if (allDay) "${if (multiDay) " through $lastAllDayDate" else ""} · All day"
+                                else " · $normalizedStart–$normalizedEnd")
+                            if (repeatSpec != null) Text(repeatSpec.label)
+                            if (location.isNotBlank()) Text("Location: ${location.trim()}")
+                            if (description.isNotBlank()) Text("Description: ${description.trim()}")
+                            Text(reviewed?.name ?: "Calendar unavailable")
+                            reviewed?.let { Text(it.displaySource, style = MaterialTheme.typography.bodySmall) }
+                            if (reviewed?.provider == CalendarProviderKind.CALDAV ||
+                                reviewed?.provider == CalendarProviderKind.HOME_ASSISTANT)
+                                Text(if (model.offline.value)
+                                    "Offline is on. ${BuildConfig.APP_NAME} will save this change encrypted on your device and send it after you turn Offline off. Review pending changes in Settings."
+                                else "${BuildConfig.APP_NAME} will save this change encrypted on your device and try to send it directly to this calendar server. If unavailable, review pending changes in Settings.",
+                                    style = MaterialTheme.typography.bodySmall)
+                        } },
+                        confirmButton = { Button(onClick = {
+                            if (saving) return@Button
+                            val id = reviewed?.id ?: return@Button
+                            val submittedDate = model.selectedDate.value
+                            val submittedTitle = title
+                            val submittedStart = normalizedStart
+                            val submittedEnd = normalizedEnd
+                            saving = true
+                            confirm = false
+                            saveFeedback = ""
+                            val report: (Boolean, Boolean, String) -> Unit = { accepted, confirmed, detail ->
+                                saving = false
+                                if (accepted) {
+                                    existingEvent = null
+                                    val draftCleared = runCatching { quickDraftStore.clear() }.isSuccess
+                                    title = ""; description = ""; venue = ""; address = ""
+                                    lastAllDayDateText = ""
+                                    val notice = if (confirmed) "Event created." else detail.ifBlank {
+                                        "Event saved on this device. Calendar confirmation is pending."
+                                    }
+                                    if (scope.isActive) onSaved(submittedDate, detail, notice +
+                                        if (draftCleared) "" else " The draft could not be cleared and may reappear.")
+                                } else {
+                                    saveFeedback = "Could not save: $detail. Review the calendar and try again."
+                                    if (!allDay && repeatSpec == null && reviewed?.provider == CalendarProviderKind.ANDROID &&
+                                        (detail.contains("already appears on that calendar") ||
+                                            detail.contains("already exists on that calendar"))) {
+                                        scope.launch {
+                                            val match = runCatching {
+                                                model.findExistingAndroidTimed(id, submittedDate,
+                                                    submittedStart, submittedEnd, submittedTitle)
+                                            }.getOrNull()
+                                            if (match != null) {
+                                                existingEvent = match
+                                                saveFeedback = "An event with this title and time is already on the selected calendar. No second event was created. Open the existing event below."
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (repeatSpec != null && allDay) model.createRecurringAllDay(id,
+                                model.selectedDate.value, title, repeatSpec, description, location, {}, report)
+                            else if (repeatSpec != null) model.createRecurringTimed(id,
+                                model.selectedDate.value, normalizedStart, normalizedEnd, title, repeatSpec,
+                                description, location, {}, onResult = report)
+                            else if (allDay) model.create(id, model.selectedDate.value, title,
+                                description, location, {},
+                                endExclusive = checkNotNull(allDayEndExclusive), onResult = report)
+                            else model.createTimed(id, model.selectedDate.value, normalizedStart, normalizedEnd, title,
+                                description, location, {}, report)
+                        }, enabled = reviewed != null && timedValid && repeatValid && detailsValid &&
+                            allDayRangeValid && multiDaySupported && !saving) {
+                            Text(if (model.offline.value && (reviewed?.provider == CalendarProviderKind.CALDAV ||
+                                reviewed?.provider == CalendarProviderKind.HOME_ASSISTANT)) "Save on device" else
+                                if (reviewed?.provider == CalendarProviderKind.CALDAV ||
+                                    reviewed?.provider == CalendarProviderKind.HOME_ASSISTANT) "Save and sync" else "Create")
+                        } },
+                        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
+                }
+            }
     }
     if (chooser) CalendarPicker(model, onDismiss = { chooser = false }, excludeId = copyOrigin?.first,
         allowedProvider = if (moveSource != null) CalendarProviderKind.ANDROID else null) {
@@ -2659,6 +2718,36 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
         chooser = false
     }
     }
+}
+
+@Composable
+private fun QuickAddRow(label: String, value: String, click: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = click).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(value, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.titleSmall)
+        Text("›", color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+private fun QuickAddDate(label: String, value: LocalDate, minimum: LocalDate? = null, choose: (LocalDate) -> Unit) {
+    val context = LocalContext.current
+    QuickAddRow(label, value.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy"))) {
+        pickQuickDate(context, value, minimum, choose)
+    }
+}
+
+private fun pickQuickDate(context: android.content.Context, value: LocalDate,
+    minimum: LocalDate?, choose: (LocalDate) -> Unit) {
+        val initial = if (minimum != null && value.isBefore(minimum)) minimum else value
+        android.app.DatePickerDialog(context, { _, year, month, day ->
+            choose(LocalDate.of(year, month + 1, day))
+        }, initial.year, initial.monthValue - 1, initial.dayOfMonth).apply {
+            minimum?.let { datePicker.minDate = it.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() }
+        }.show()
 }
 
 @Composable

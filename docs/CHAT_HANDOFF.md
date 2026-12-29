@@ -1,3 +1,9 @@
+## CinderDiem7 1.0.10 | Build 11
+
+- **Changes** — From 4bdb5f0. New event puts the title, destination and dates first and keeps Review visible. PDF and Photo are available directly. More contains ICS and templates. Use Details for calendar sync failures.
+- **PDF** — Choose a document in the system picker. Review the proposed events and open the original page to verify them. Inferred years and suggested end times require individual review. Printed lists work best. Check grids, multi-column layouts and ranges manually. Up to 32 pages and 25 MB. No cloud recognition.
+- **Verification** — 223 local unit tests passed. Android test coverage includes a generated two-page document with a scanned page and duplicate date, malformed input, opt-in selection, the compact notice, navigation, saving and duplicate handling. The source tag is a build input. Check the signed catalog for actual distribution. No database migration. Roll back by building a corrected higher version with the original signing identity.
+
 ## 2026-12-25 | CinderDiem7 1.0.9 (10)
 
 The separate Direct package uses signed CinderCat release information with its own package ID. Build 9 and earlier require an in-place APK or repository update. The publisher release uses the existing signing identity. See [update policy](PRIVACY_DATA_FLOW.md) and [release notes](STATUS.md). Recovery uses the earlier tag and a higher corrective version if needed. No migration.

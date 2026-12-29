@@ -1,3 +1,9 @@
+## CinderDiem7 1.0.10 | Build 11
+
+- **Changes** — From 4bdb5f0. New event puts the title, destination and dates first and keeps Review visible. PDF and Photo are available directly. More contains ICS and templates. Use Details for calendar sync failures.
+- **PDF** — Choose a document in the system picker. Review the proposed events and open the original page to verify them. Inferred years and suggested end times require individual review. Printed lists work best. Check grids, multi-column layouts and ranges manually. Up to 32 pages and 25 MB. No cloud recognition.
+- **Verification** — 223 local unit tests passed. Android test coverage includes a generated two-page document with a scanned page and duplicate date, malformed input, opt-in selection, the compact notice, navigation, saving and duplicate handling. The source tag is a build input. Check the signed catalog for actual distribution. No database migration. Roll back by building a corrected higher version with the original signing identity.
+
 ## CinderDiem7 1.0.9 build 10 | Direct updates
 
 The Android 7.1 edition checks its signed CinderCat Apps release list. A compatible release must belong to the tablet package and use the approved signing certificate and matching versioned GitHub release. Android 7.1 requires confirmation for every install. On Android 12 or later, automatic installation also needs Android authorization. Earlier versions need one in-place upgrade. Calendar accounts and offline behavior are unchanged.
