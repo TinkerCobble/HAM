@@ -1,3 +1,7 @@
+## December 29, 2026 | Publisher verification
+
+The TinkerCobble release check tracks CinderDiem 0.3.87 build 203. Both calendar editions passed the signed Android 9 emulator upgrade and launch checks. No physical-device acceptance is claimed. Use the official feeds for version availability. Preserve per-release privacy review and never publish private records.
+
 ## December 28, 2026 | Publisher verification
 
 The TinkerCobble release check tracks CinderDiem 0.3.86 build 202. Both calendar editions passed the signed Android 9 emulator upgrade and launch checks. No physical-device acceptance is claimed. Use the official feeds for version availability. Preserve per-release privacy review and never publish private records.

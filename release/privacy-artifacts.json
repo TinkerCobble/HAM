@@ -1,8 +1,8 @@
 {
-  "apk_url": "https://tinkercobble.com/downloads/ham/ham-0.3.86-code202.apk",
-  "apk_sha256": "57e1f7070cc037046c98acfe489a54a64de0548da6a063838fea28c52e4d34fb",
-  "source_url": "https://tinkercobble.com/downloads/ham/ham-0.3.86-code202-source.zip",
-  "source_sha256": "2e66a17ea8c71d1233410c0ce29fd4246686a55570175a6a39b1d2feb8b517ac",
-  "version_code": 202,
+  "apk_url": "https://tinkercobble.com/downloads/ham/ham-0.3.87-code203.apk",
+  "apk_sha256": "514569b97b32b3285b734f540159d8b871b0a564dfeeb6faaf36806f71b6b4ad",
+  "source_url": "https://tinkercobble.com/downloads/ham/ham-0.3.87-code203-source.zip",
+  "source_sha256": "720cf9318325278fdc9b56a2f2e9686d06b8945cb6e027cfe4414b2196479495",
+  "version_code": 203,
   "package": "com.tinkercobble.ham"
 }
