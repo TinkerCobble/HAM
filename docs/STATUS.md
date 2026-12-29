@@ -1,3 +1,7 @@
+## Android 9 release verification
+
+The initial optimized candidate failed verification at launch on Android 9. Keep the generated main activity file out of R8 optimizations on the Android 7 edition. The rejected candidate was never published. Verify installation and launch of the signed replacement before promotion.
+
 ## CinderDiem7 1.0.10 | Build 11
 
 - **Changes** — From 4bdb5f0. New event puts the title, destination and dates first and keeps Review visible. PDF and Photo are available directly. More contains ICS and templates. Use Details for calendar sync failures.
