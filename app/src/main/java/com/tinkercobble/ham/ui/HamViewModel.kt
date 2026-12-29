@@ -1926,7 +1926,7 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
                 failures.isEmpty() -> "Calendars updated"
                 partialDavIds.isNotEmpty() && failures.size == partialDavIds.size ->
                     "Some CalDAV items could not be read; available events updated"
-                else -> "${failures.size} calendar${if (failures.size == 1) "" else "s"} could not refresh. Saved events are shown when available."
+                else -> "" // Shown by the compact refresh status, including retry and details.
             }
             if (succeeded.isNotEmpty() && !offlineNow) {
                 lastSync.value = Instant.now()

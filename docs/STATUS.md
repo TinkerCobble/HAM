@@ -1,3 +1,9 @@
+## CinderDiem 0.3.85 | Build 201
+
+- **Changes** — From 91f9562. New event puts the title, destination and dates first and keeps Review visible. PDF and Photo are available directly. More contains ICS and templates. Use Details for calendar sync failures.
+- **PDF** — Choose a document in the system picker. Review the proposed events and open the original page to verify them. Inferred years and suggested end times require individual review. Printed lists work best. Check grids, multi-column layouts and ranges manually. Up to 32 pages and 25 MB. No cloud recognition.
+- **Verification** — 228 local unit tests passed. Android test coverage includes a generated two-page document with a scanned page and duplicate date, malformed input, opt-in selection, the compact notice, navigation, saving and duplicate handling. The source tag is a build input. Check the signed catalog for actual distribution. No database migration. Roll back by building a corrected higher version with the original signing identity.
+
 ## CinderDiem 0.3.84 / code 200
 
 One event reads screenshots on-device and opens an editable review. Tap View image to zoom. The end time is marked as suggested when only the start is printed. Notes and original image storage remain optional. See [data flow](PRIVACY_DATA_FLOW.md).

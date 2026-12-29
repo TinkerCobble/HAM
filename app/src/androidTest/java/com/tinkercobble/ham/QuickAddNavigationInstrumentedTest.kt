@@ -80,7 +80,7 @@ class QuickAddNavigationInstrumentedTest {
                 compose.waitUntil(5_000) {
                     compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty()
                 }
-                compose.onNodeWithText("Review & Save Event").performScrollTo().assertIsEnabled().performClick()
+                compose.onNodeWithText("Review").assertIsEnabled().performClick()
                 compose.onNodeWithText("Create", substring = false).performClick()
             }
 
