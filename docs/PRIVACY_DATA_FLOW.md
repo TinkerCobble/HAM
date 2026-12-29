@@ -1,3 +1,7 @@
+## Optional PDF event merging
+
+Matching runs on the device using a bounded read of the chosen calendar. Preview and confirmation both recheck the selected dates. New notes only go to the existing destination after confirmation, via the regular event details editor. Existing calendar sharing applies to these notes. No additional permissions, telemetry, file retention, services or dependencies.
+
 ## Schedule PDFs
 
 The Android file picker grants access only to the selected document. A temporary file in the private cache makes streamed content seekable and is unlinked after opening. PDF pages render one at a time for on-device text recognition. Review uses in-memory suggestions. The file and rendered pages are not attached or sent to the calendar. On Save, the selected calendar is checked for duplicates and selected event details follow the existing provider path. No new permission, tracking, server or SDK is required.

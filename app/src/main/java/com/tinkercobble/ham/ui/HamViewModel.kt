@@ -2359,7 +2359,8 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
         finally { loading.value = false }
     }
     fun editEventDetails(source: CalendarSource, event: AgendaEvent,
-        description: String, location: String, done: () -> Unit) = viewModelScope.launch {
+        description: String, location: String,
+        onResult: (Boolean, Boolean) -> Unit = { _, _ -> }, done: () -> Unit) = viewModelScope.launch {
         loading.value = true
         try {
             val details = EventDraftDetails.of(description, location)
@@ -2385,9 +2386,13 @@ class HamViewModel(application: Application) : AndroidViewModel(application) {
                 CalendarProviderKind.ICS -> error("ICS subscriptions are read-only")
             }
             if (source.provider == CalendarProviderKind.ANDROID) message.value = "Event details updated"
+            onResult(true, sent)
             done()
             if (sent) refresh()
-        } catch (e: Exception) { message.value = e.message ?: "Event details were not updated" }
+        } catch (e: Exception) {
+            onResult(false, false)
+            message.value = e.message ?: "Event details were not updated"
+        }
         finally { loading.value = false }
     }
     private suspend fun updateDav(source: CalendarSource, event: AgendaEvent,
