@@ -200,6 +200,7 @@ import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
+    private var calendarIntent by mutableStateOf<Intent?>(null)
     private var sharedScreenshot by mutableStateOf<Uri?>(null)
     private var openPinnedId by mutableStateOf<String?>(null)
     private var widgetNavigation by mutableStateOf<CalendarWidgetNavigation?>(null)
@@ -208,6 +209,10 @@ class MainActivity : ComponentActivity() {
             openPinnedId = incoming.getStringExtra(LocalReminderAlarms.EXTRA_ID)
     }
     private fun acceptShare(incoming: Intent?) {
+        if (incoming != null && CalendarInput.accepts(incoming)) {
+            calendarIntent = incoming
+            return
+        }
         if (incoming?.action == Intent.ACTION_SEND && incoming.type?.startsWith("image/") == true)
             sharedScreenshot = (if (android.os.Build.VERSION.SDK_INT >= 33)
                 incoming.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
@@ -232,7 +237,7 @@ class MainActivity : ComponentActivity() {
                     true
                 }
             }
-            HamTheme { HamApp(model, sharedScreenshot, { sharedScreenshot = null },
+            HamTheme { HamApp(model, calendarIntent, { calendarIntent = null }, sharedScreenshot, { sharedScreenshot = null },
                 openPinnedId, { openPinnedId = null }, widgetNavigation, { widgetNavigation = null }) }
         }
     }
@@ -304,7 +309,8 @@ private fun TodayCalendarButton(date: LocalDate, onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
+private fun HamApp(model: HamViewModel = viewModel(),
+    calendarIntent: Intent?, consumedCalendar: () -> Unit, sharedScreenshot: Uri?,
     clearShare: () -> Unit, openPinnedId: String?, clearPinned: () -> Unit,
     widgetNavigation: CalendarWidgetNavigation?, clearWidgetNavigation: () -> Unit) {
     val context = LocalContext.current
@@ -324,9 +330,13 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
     var exportDay by remember { mutableStateOf<LocalDate?>(null) }
     var quickAddDate by remember { mutableStateOf<LocalDate?>(null) }
     var quickAddSlot by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var linkInput by remember { mutableStateOf<CalendarInput?>(null) }
+    var linkError by remember { mutableStateOf(false) }
+    var subscription by remember { mutableStateOf<String?>(null) }
     val pageHistory = remember { mutableStateListOf<String>() }
     fun showPage(destination: String) {
         if (destination != page) {
+            if (destination == "Quick Add") linkInput = null
             if (pageHistory.size >= 32) pageHistory.removeAt(0)
             pageHistory.add(page)
             page = destination
@@ -335,6 +345,7 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
     fun goBack() {
         if (pageHistory.isNotEmpty()) {
             if (page == "Quick Add") {
+                linkInput = null
                 quickAddDate = null
                 quickAddSlot = null
             }
@@ -360,6 +371,36 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
         }
     }
     var eventCopy by remember { mutableStateOf<EventCopyRequest?>(null) }
+    fun openCalendarInput(input: CalendarInput) {
+        if (input.subscription != null) {
+            subscription = input.subscription
+            return
+        }
+        eventCopy = null
+        quickAddDate = null
+        quickAddSlot = null
+        showPage("Quick Add")
+        linkInput = input
+    }
+    LaunchedEffect(calendarIntent) {
+        if (calendarIntent == null) return@LaunchedEffect
+        try {
+            openCalendarInput(withContext(Dispatchers.IO) { CalendarInput.read(context, calendarIntent) })
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            linkError = true
+        } finally {
+            consumedCalendar()
+        }
+    }
+    subscription?.let { feed ->
+        IcsConnectDialog(model, initialAddress = feed, onClose = { subscription = null })
+    }
+    if (linkError) AlertDialog(onDismissRequest = { linkError = false },
+        title = { Text("Couldn’t open this calendar item") },
+        text = { Text("Share the full Google or Outlook add-event link, or open a downloaded ICS file. Timed events must start and end on the same day. Nothing was saved.") },
+        confirmButton = { TextButton(onClick = { linkError = false }) { Text("Close") } })
     var screenshotUri by remember { mutableStateOf<Uri?>(null) }
     var photoImportUri by remember { mutableStateOf<Uri?>(null) }
     var pdfUri by remember { mutableStateOf<Uri?>(null) }
@@ -674,17 +715,19 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                     },
                                     focusEvent = focusExistingEvent,
                                     onFocusConsumed = { focusExistingEvent = null })
-                                "Quick Add" -> QuickAddPage(model, quickAddDate, quickAddSlot, {
+                                "Quick Add" -> androidx.compose.runtime.key(linkInput?.id) {
+                                    QuickAddPage(model, quickAddDate, quickAddSlot, {
                                     quickAddDate = null
                                     quickAddSlot = null
                                 },
                                     eventCopy, { eventCopy = null }, onScreenshot = {
                                     photoImportUri = null; showPage("Image Action")
-                                    }, onPdf = choosePdf, onResume = { screenshotUri = null; showPage("Screenshot") },
+                                    }, linkInput = linkInput, onLink = ::openCalendarInput, onPdf = choosePdf, onResume = { screenshotUri = null; showPage("Screenshot") },
 
                                     onAddCalendar = ::openSetup, onSaved = { date, detail, notice ->
                                         if (model.message.value == detail) model.message.value = ""
                                         if (page == "Quick Add") {
+                                            linkInput = null
                                             model.selectedDate.value = date
                                             model.calendarAnchor.value = date
                                             model.selectMonthDay(date)
@@ -704,6 +747,7 @@ private fun HamApp(model: HamViewModel = viewModel(), sharedScreenshot: Uri?,
                                         focusExistingEvent = event
                                         navigate("Calendar")
                                     })
+                                }
                                 "Find Time" -> FindTimePage(model) { start, end ->
                                     quickAddDate = model.selectedDate.value
                                     quickAddSlot = start to end
@@ -2118,6 +2162,7 @@ private fun AndroidReminderDialog(source: CalendarSource, event: AgendaEvent, cl
 @Composable
 private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggestedSlot: Pair<String, String>?,
     onSuggestionApplied: () -> Unit, copyRequest: EventCopyRequest?, onCopyConsumed: () -> Unit,
+    linkInput: CalendarInput?, onLink: (CalendarInput) -> Unit,
     onScreenshot: () -> Unit, onPdf: () -> Unit, onResume: () -> Unit,
     onAddCalendar: () -> Unit, onSaved: (LocalDate, String, String) -> Unit,
     onOpenExisting: (AgendaEvent) -> Unit) {
@@ -2136,7 +2181,8 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
     var toolsOpen by rememberSaveable { mutableStateOf(false) }
     var locationOpen by rememberSaveable { mutableStateOf(false) }
     var descriptionOpen by rememberSaveable { mutableStateOf(false) }
-    var imported by remember { mutableStateOf<List<IcsImportDraft>?>(null) }
+    val linked = linkInput?.editable
+    var imported by remember { mutableStateOf(linkInput?.drafts?.takeIf { linked == null }) }
     var importIndex by remember { mutableStateOf(0) }
     var importError by remember { mutableStateOf("") }
     var importing by remember { mutableStateOf(false) }
@@ -2182,21 +2228,28 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
     }
     val choice = model.selectedWritable(selectedId).takeIf { it?.id != copyOrigin?.first &&
         (moveSource == null || it?.provider == CalendarProviderKind.ANDROID) }
-    var title by rememberSaveable { mutableStateOf("") }
-    var description by rememberSaveable { mutableStateOf("") }
-    var venue by rememberSaveable { mutableStateOf("") }
+    val initial = linked
+    var title by rememberSaveable { mutableStateOf(initial?.title.orEmpty()) }
+    var description by rememberSaveable { mutableStateOf(initial?.description.orEmpty()) }
+    var venue by rememberSaveable { mutableStateOf(initial?.location.orEmpty()) }
     var address by rememberSaveable { mutableStateOf("") }
     val location = ScreenshotExtraction.eventLocation(venue, address)
-    var allDay by rememberSaveable { mutableStateOf(true) }
-    var lastAllDayDateText by rememberSaveable { mutableStateOf("") }
+    var allDay by rememberSaveable { mutableStateOf(initial?.allDay ?: true) }
+    var lastAllDayDateText by rememberSaveable { mutableStateOf(initial?.let {
+        it.endExclusive.minusDays(1).takeIf { lastDay -> lastDay != it.date }?.toString()
+    }.orEmpty()) }
     var repeatFrequency by rememberSaveable { mutableStateOf<RepeatFrequency?>(null) }
     var repeatCount by rememberSaveable { mutableStateOf("4") }
-    var startTime by rememberSaveable { mutableStateOf("09:00") }
-    var endTime by rememberSaveable { mutableStateOf("10:00") }
-    var suggestedEnd by rememberSaveable { mutableStateOf(true) }
+    var startTime by rememberSaveable { mutableStateOf(linked?.startText?.ifBlank { null } ?: "09:00") }
+    var endTime by rememberSaveable { mutableStateOf(linked?.endText?.ifBlank { null } ?: "10:00") }
+    var suggestedEnd by rememberSaveable { mutableStateOf(linked == null || linked.allDay) }
     var defaultMinutes by remember { mutableStateOf(EventEntryPreferences.defaultMinutes(context)) }
     var draftReady by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(linkInput?.id) {
+        if (linked != null) model.selectedDate.value = linked.date
+    }
     LaunchedEffect(quickDraftStore) {
+        if (linkInput != null) return@LaunchedEffect
         if (draftReady) return@LaunchedEffect
         val draft = withContext(Dispatchers.IO) { quickDraftStore.load() }
         if (draft != null) {
@@ -2286,7 +2339,7 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
     val manual = imported == null && copyRequest == null
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (manual) "New event" else "Review event", Modifier.weight(1f),
+            Text(if (linked != null) "Linked event" else if (manual) "New event" else "Review event", Modifier.weight(1f),
                 style = MaterialTheme.typography.headlineSmall)
             if (manual) Button(onClick = { saveFeedback = ""; existingEvent = null; confirm = true },
                 enabled = title.isNotBlank() && timedValid && repeatValid && detailsValid &&
@@ -2374,6 +2427,29 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
                     TextButton(onClick = { toolsOpen = !toolsOpen }) { Text(if (toolsOpen) "Close" else "More ▾") }
                 }
                 if (toolsOpen) {
+                    var paste by remember { mutableStateOf(false) }
+                    OutlinedButton(onClick = { paste = true }, enabled = !importing && !saving) {
+                        Text("Paste calendar link")
+                    }
+                    if (paste) {
+                        var link by remember { mutableStateOf("") }
+                        var invalid by remember { mutableStateOf(false) }
+                        AlertDialog(onDismissRequest = { paste = false },
+                            title = { Text("Open calendar link") },
+                            text = {
+                                Column {
+                                    Text("Paste a Google or Outlook event link or a webcal subscription.")
+                                    OutlinedTextField(link, { link = it; invalid = false },
+                                        label = { Text("Calendar link") }, maxLines = 4, isError = invalid)
+                                    if (invalid) Text("Check that the link includes the full event and its dates.")
+                                }
+                            },
+                            confirmButton = { TextButton(enabled = link.isNotBlank(), onClick = {
+                                val input = runCatching { CalendarInput.link(link) }.getOrNull()
+                                if (input != null) { paste = false; onLink(input) } else invalid = true
+                            }) { Text("Open") } },
+                            dismissButton = { TextButton(onClick = { paste = false }) { Text("Cancel") } })
+                    }
                     OutlinedButton(onClick = { importPicker.launch(arrayOf("*/*")) },
                         enabled = !importing && !model.loading.value) {
                         Text(if (importing) "Reading ICS file…" else "Open ICS event file")
@@ -2664,7 +2740,7 @@ private fun QuickAddPage(model: HamViewModel, suggestedDate: LocalDate?, suggest
                                 saving = false
                                 if (accepted) {
                                     existingEvent = null
-                                    val draftCleared = runCatching { quickDraftStore.clear() }.isSuccess
+                                    val draftCleared = linkInput != null || runCatching { quickDraftStore.clear() }.isSuccess
                                     title = ""; description = ""; venue = ""; address = ""
                                     lastAllDayDateText = ""
                                     val notice = if (confirmed) "Event created." else detail.ifBlank {
@@ -3562,9 +3638,9 @@ private fun DavConnectDialog(kind: DavKind, model: HamViewModel, onClose: () -> 
 }
 
 @Composable
-private fun IcsConnectDialog(model: HamViewModel, onClose: () -> Unit) {
+private fun IcsConnectDialog(model: HamViewModel, initialAddress: String = "", onClose: () -> Unit) {
     var name by remember { mutableStateOf("") }
-    var address by remember { mutableStateOf("") }
+    var address by remember(initialAddress) { mutableStateOf(initialAddress) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     fun close() { password = ""; address = ""; onClose() }

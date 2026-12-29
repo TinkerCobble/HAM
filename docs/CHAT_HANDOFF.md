@@ -1,3 +1,9 @@
+## CinderDiem7 1.0.12 | Build 13
+
+- **Changes** — From c9896ce. Android can send Google and Outlook add-event templates, text shares, calendar files, webcal subscriptions and native event requests to the app. CalendarInput and CalendarLinks route these through existing review screens. Keep regular drafts separate. No automatic event creation.
+- **Use** — Open a supported link, share its URL or use Add → More → Paste calendar link. Browsers and default apps may handle unverified third-party domains directly. Verify the title, destination and local time. Only same-day timed entries or all-day ranges are supported. Existing event IDs and private meeting pages do not carry an event template.
+- **Verification** — 233 unit tests and eight Android tests passed, including template parsing, intent routing, shared text, native event insertion review, draft preservation, navigation and PDF imports. The source tag is a build input. Check the signed catalog for distribution. No schema migration. Use a higher build and the same signer for corrections.
+
 ## December 28, 2026 | Publisher verification
 
 The TinkerCobble release check tracks CinderDiem 0.3.86 build 202. Both calendar editions passed the signed Android 9 emulator upgrade and launch checks. No physical-device acceptance is claimed. Use the official feeds for version availability. Preserve per-release privacy review and never publish private records.

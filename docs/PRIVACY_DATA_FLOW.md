@@ -1,3 +1,7 @@
+## Opening calendar links
+
+The exported launcher accepts calendar event intents, webcal, shared text and granted calendar files. Treat all fields as untrusted. Parse recognized templates locally without loading the linked page, logging the URL or copying it to the regular draft. Shared file reads use the bounded ICS importer. Review before saving. A webcal link opens HTTPS subscription setup. Only connecting uses the existing feed service. Calendar sharing applies to saved events. No additional permissions, tracking, account access or libraries.
+
 ## Optional PDF event merging
 
 Matching runs on the device using a bounded read of the chosen calendar. Preview and confirmation both recheck the selected dates. New notes only go to the existing destination after confirmation, via the regular event details editor. Existing calendar sharing applies to these notes. No additional permissions, telemetry, file retention, services or dependencies.
