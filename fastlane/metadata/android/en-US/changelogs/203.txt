@@ -1,0 +1,3 @@
+Open Google Calendar and Outlook add-event links for review. If your browser chooses another app, share the link or use Add, More, Paste calendar link.
+Open shared ICS files and Android event requests. Webcal links open subscription setup.
+Check dates, local times and destination before saving. Your regular draft stays separate.
