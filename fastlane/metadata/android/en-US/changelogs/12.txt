@@ -1,0 +1,3 @@
+Check all PDF dates in one tap, including suggested years. Clear all to start over.
+Turn on Merge matching events to preview new notes before saving. Existing times and locations stay intact.
+The calendar and save buttons stay within reach while you scroll.
