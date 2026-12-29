@@ -143,6 +143,18 @@ class CalendarSelectionTest {
         assertEquals(prefs, restored)
     }
 
+    @Test fun removedCalendarStaysExcludedEvenFromHiddenEventReads() {
+        val kept = AgendaEvent(a.id, a.name, "Kept event", "2026-12-03",
+            "2026-12-04", true, "", "", "fixture-a", null, CalendarProviderKind.HOME_ASSISTANT)
+        val removed = kept.copy(calendarId = b.id, calendarName = b.name, uid = "fixture-b")
+        val prefs = CalendarPreferences.fromStored(null, null, null, null, removed = setOf(b.id))
+
+        assertEquals(listOf(kept), CalendarSelection.visibleEvents(listOf(kept, removed),
+            prefs, false, false, emptySet(), includeHidden = true))
+        assertEquals(listOf(kept, removed), CalendarSelection.visibleEvents(listOf(kept, removed),
+            prefs.copy(removed = emptySet()), false, false, emptySet()))
+    }
+
     @Test fun reusedAndroidRowIdCannotInheritSelectionOrWriteDefault() {
         val old = CalendarSource("android:1", "Old", 7, "Android · old account",
             provider = CalendarProviderKind.ANDROID, identityFingerprint = "a".repeat(64))
@@ -150,12 +162,13 @@ class CalendarSelectionTest {
             provider = CalendarProviderKind.ANDROID, identityFingerprint = "b".repeat(64))
         val prefs = CalendarPreferences(favorites = setOf(old.id, a.id),
             hidden = setOf(old.id), defaultId = old.id, recent = listOf(old.id, a.id),
-            colors = mapOf(old.id to "#123456", a.id to "#654321"))
+            colors = mapOf(old.id to "#123456", a.id to "#654321"), removed = setOf(old.id))
         val result = CalendarSelection.reconcileAndroidChoices(prefs, setOf(old.id),
             listOf(replacement), listOf(old), mapOf(old.id to old.identityFingerprint!!))
         assertTrue(result.visibleIds.isEmpty())
         assertTrue(result.choicesRemoved)
         assertNull(result.preferences.defaultId)
+        assertTrue(result.preferences.removed.isEmpty())
         assertEquals(setOf(a.id), result.preferences.favorites)
         assertEquals(listOf(a.id), result.preferences.recent)
         assertEquals(mapOf(a.id to "#654321"), result.preferences.colors)

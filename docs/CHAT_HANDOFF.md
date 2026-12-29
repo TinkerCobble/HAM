@@ -1,3 +1,13 @@
+## December 28, 2026 | Publisher verification
+
+The TinkerCobble release check tracks CinderDiem 0.3.85 build 201. Both calendar editions passed the signed Android 9 emulator upgrade and launch checks. No physical-device acceptance is claimed. Use the official feeds for version availability. Preserve per-release privacy review and never publish private records.
+
+## CinderDiem 0.3.85 | Build 201
+
+- **Changes** — From 91f9562. New event puts the title, destination and dates first and keeps Review visible. PDF and Photo are available directly. More contains ICS and templates. Use Details for calendar sync failures.
+- **PDF** — Choose a document in the system picker. Review the proposed events and open the original page to verify them. Inferred years and suggested end times require individual review. Printed lists work best. Check grids, multi-column layouts and ranges manually. Up to 32 pages and 25 MB. No cloud recognition.
+- **Verification** — 228 local unit tests passed. Android test coverage includes a generated two-page document with a scanned page and duplicate date, malformed input, opt-in selection, the compact notice, navigation, saving and duplicate handling. The source tag is a build input. Check the signed catalog for actual distribution. No database migration. Roll back by building a corrected higher version with the original signing identity.
+
 ## Live artifact verification
 
 The independent publisher check tracks the current CinderDiem 0.3.84 download, corresponding source package and updater. This pin describes the TinkerCobble website, independent of the app variant in this checkout.

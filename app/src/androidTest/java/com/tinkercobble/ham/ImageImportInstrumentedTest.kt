@@ -31,6 +31,52 @@ import java.util.concurrent.atomic.AtomicBoolean
 class ImageImportInstrumentedTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun tallTicketOpensInReviewWithoutASecondReadTap() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        check(context.packageName.endsWith(".debug") && android.os.Build.MODEL.contains("SDK"))
+        val store = ScreenshotDraftStore(context)
+        check(store.load() == null)
+        val image = File.createTempFile("synthetic-ticket-", ".png", context.cacheDir)
+        try {
+            val bitmap = Bitmap.createBitmap(920, 2520, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(Color.WHITE)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 40f }
+            canvas.drawRect(0f, 220f, 920f, 860f, paint)
+            canvas.drawText("Harbor Owls vs. City Foxes", 56f, 980f, paint)
+            canvas.save()
+            canvas.clipRect(0, 961, 920, 963)
+            canvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+            canvas.restore()
+            canvas.drawText("Fri • Feb 12, 2027 • 07:00 PM", 56f, 1090f, paint)
+            canvas.drawText("Lakeville, PA — River Hall", 56f, 1160f, paint)
+            image.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+            val model = compose.runOnUiThread { HamViewModel(context.applicationContext as Application) }
+            check(!model.hasAgendaSource && model.server.value.isBlank())
+            compose.setContent { MaterialTheme {
+                ScreenshotPage(model, Uri.fromFile(image), {}, { fail("Unexpected save") }, {}, {})
+            } }
+            compose.waitUntil(25_000) {
+                compose.onAllNodesWithText("Review event").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitForIdle()
+            val draft = requireNotNull(store.load())
+            assertEquals("Harbor Owls vs. City Foxes", draft.title)
+            assertEquals("2027-02-12", draft.date)
+            assertEquals(java.time.LocalTime.of(19, 0), EventEntryTime.parse(draft.start))
+            assertEquals("River Hall", draft.venue)
+            assertTrue(draft.suggestedEnd)
+            assertFalse(draft.keepImage || draft.writeAttempted)
+            compose.onNodeWithText("Save Event").assertIsNotEnabled()
+            compose.onNodeWithText("Cancel").performScrollTo().performClick()
+            compose.waitUntil(5_000) { store.load() == null }
+        } finally {
+            store.clear()
+            image.delete()
+        }
+    }
+
     @Test fun focusingTimeKeepsTwelveHourDisplay() {
         val originalLocale = java.util.Locale.getDefault()
         java.util.Locale.setDefault(java.util.Locale.US)
@@ -102,6 +148,7 @@ class ImageImportInstrumentedTest {
                 model.androidEnabled.value = true
                 model.calendars.value = listOf(source)
                 model.androidVisibleIds.value = setOf(source.id)
+                model.androidEnabled.value = true
             }
             compose.setContent { MaterialTheme { FlyerEventPage(model, Uri.fromFile(photo), {}, { openedDate.value = it }) } }
             compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Read flyer"))
@@ -123,8 +170,8 @@ class ImageImportInstrumentedTest {
             compose.onNodeWithText("Select all reviewed dates").performClick()
             compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Save 2 events"))
             compose.runOnIdle { model.androidEnabled.value = false }
-            compose.onNodeWithText("Save 2 events").performClick()
-            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Could not check", substring = true))
+            compose.onNodeWithText("Save 2 events").assertIsNotEnabled()
+            assertEquals(1, provider.events(listOf(source), range).size)
             compose.runOnIdle {
                 assertNull(openedDate.value)
                 model.androidEnabled.value = true
@@ -146,7 +193,7 @@ class ImageImportInstrumentedTest {
     }
 
     private fun exerciseNewImage(uncertainWrite: Boolean) {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         check(context.packageName.endsWith(".debug"))
         check(android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.MODEL.contains("SDK"))
         val store = ScreenshotDraftStore(context)
@@ -278,6 +325,7 @@ class ImageImportInstrumentedTest {
                 check(model.server.value.isBlank() && !model.hasAgendaSource) { "Test requires an isolated unsigned-in emulator" }
                 model.calendars.value = listOf(source)
                 model.androidVisibleIds.value = setOf(source.id)
+                model.androidEnabled.value = true
             }
             compose.setContent { MaterialTheme {
                 ScreenshotPage(model, null, {}, { saved.set(true) }, { settings.set(true) }, {})

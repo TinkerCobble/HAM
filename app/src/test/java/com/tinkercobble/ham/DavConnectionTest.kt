@@ -113,7 +113,9 @@ VERSION:2.0
 PRODID:-//HAM Test//EN
 BEGIN:VEVENT
 UID:example@example.test
-DTSTAMP:20261027T120000Z
+CREATED:20261027T120000
+DTSTAMP:20261027T120000
+LAST-MODIFIED:20261027T120000
 DTSTART;VALUE=DATE:20261101
 DTEND;VALUE=DATE:20261102
 SUMMARY:Sample appoint
@@ -145,6 +147,9 @@ END:VCALENDAR""".trimIndent().replace("\n", "\r\n")
         val read = DavConnection.readEvents(account, collection, source, range, http)
         assertEquals(1, read.events.size)
         assertEquals("Sample appointment", read.events.single().summary)
+        assertEquals("2026-11-01", read.events.single().start)
+        assertEquals("2026-11-02", read.events.single().end)
+        assertTrue(read.events.single().allDay)
         assertEquals("Call before arriving.\nBring the confirmation and a café receipt.",
             read.events.single().description)
         assertEquals(0, read.unreadableItems)
